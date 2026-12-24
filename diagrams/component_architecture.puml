@@ -1,0 +1,86 @@
+@startuml component_architecture
+' 元件圖｜負責：C（改動前告知受影響的組員）｜程式：common/、ros2/wildbot_team_ros/
+' 元件名稱＝類別或節點名稱（與類別圖 class_*.puml 一致）；介面型別與 frame 見 component_architecture.puml 的圖例
+title 系統元件圖（總覽）：模擬與實車跑同一套 ROS 2 堆疊，只換最底層的「機器人」
+skinparam defaultFontSize 11
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam ArrowColor #455A64
+skinparam nodesep 45
+skinparam ranksep 65
+skinparam package {
+  BackgroundColor #FAFAFA
+  BorderColor #78909C
+}
+skinparam component {
+  BackgroundColor<<robot>> #E3F2FD
+  BackgroundColor<<official>> #F1F8E9
+}
+hide stereotype
+top to bottom direction
+package "common/（純 Python，不 import ROS 或 Unity；可單元測試）" as COMMON {
+  component "behaviors\nTargetApproach（A）、BridgeCrossing（B）、DoorOpening（C）" as BEH
+  component "mission\nMissionMachine、TaskPlanner、MissionProfile、MissionRunner（C）" as MIS
+  component "safety\nSafetyGate、ArmLimits（C）" as SAFE
+  component "world、detection、geometry\nTargetMemory、YoloDetector、ColorDetector、PinholeCamera（A）" as CORE
+}
+
+package "本組 ROS 2 套件 wildbot_team_ros（模擬與實車相同）" as TEAM {
+  component "任務與感知\nMissionNode、RosIO、ArmSkills、Nav2Navigator、\nDetectorNode、TargetLocalizerNode\n→ component_mission" as G_MISSION
+  component "建圖與巡邏\nCoveragePatrolNode、ExploreGoalProxyNode、\nKeyframeRecorderNode、ScanResampleNode\n→ component_mapping" as G_MAPPING
+  component "障礙處理\nSelfFilterNode、DepthMemoryNode、\nObstaclePaddingNode\n→ component_obstacles" as G_OBS
+}
+
+package "官方套件（只寫設定；B）" as OFFICIAL {
+  component "slam_toolbox＋explore_lite\n（賽前自動建圖）" as MAP
+  component "map_server＋AMCL\n（localizer:=slam_toolbox 備案：定位模式）" as AMCL
+  component "depth_image_proc\npoint_cloud_xyz（深度圖→點雲）" as D2P
+  component "Nav2＋collision_monitor\n（Regulated Pure Pursuit、costmap 含深度障礙層；實車備援規劃器 GridNavfnPlanner）" as NAV2
+}
+
+package "機器人：擇一（launch 參數 robot:=sim｜real）" as ROBOT {
+  component "WildBot 上游容器（不修改）\nbase_controller、arm_controller、\nlidar_pkg、Gemini 相機" as UP
+  component "GyroBiasNode（B；選用，預設不啟動）\n開機靜止量陀螺零偏後固定扣掉（S22）" as IMF
+  component "robot_localization EKF＋wit_ros2_imu（實車）\nIMU 與 odom 融合；模擬在 S15 演練" as EKF
+  component "UnityBridgeNode（C）\n模擬：Unity 9090–9093 ↔ ROS 2\n行為對齊實車（S18）：\ncmd_vel 0.5 s 逾時停車\n速度上限讀 configs/safety.yaml\n/scan 角度範圍與雜訊" as UB
+}
+cloud "Unity 2023.1.22f1\nTask1_Panda、Task2_3_BridgeDoor" as UNITY
+
+G_MISSION -up-> MIS : 直接 import common/；\n模擬與實車的差異只在「機器人」\n這一層與參數檔\n（configs/*_sim.yaml、*_real.yaml）
+G_MAPPING <--> NAV2 : 層間介面：目標、障礙層 ↓　地圖、定位、導航結果 ↑
+NAV2 <--> UP : 層間介面：cmd_vel ↓　/scan、odom→base_link、對齊深度 ↑
+UB <--> UNITY : JSON over WebSocket
+
+UP -down-> EKF : /base_controller/odom、/imu/data
+UP .right.> IMF : /imu/data_raw、\n/base_controller/cmd_vel（啟用時）
+IMF .down.> EKF : /imu/data（啟用時）
+UB .left.> EKF : S15：/base_controller/odom\n（sim_odom:=commanded）、/imu/data
+
+legend bottom
+  <b>介面（兩種機器人都提供同名 topic；名稱以 E01 實測為準）</b>
+  /scan：sensor_msgs/LaserScan
+  /team/scan：同上，固定 450 點（實車 MS200 每圈點數不固定，slam_toolbox 會拒收；AMCL、costmap 仍讀 /scan）
+  /base_controller/odom：nav_msgs/Odometry；odom→base_link 由 EKF（實車；模擬 sim_odom:=commanded）或 UnityBridgeNode（模擬預設 sim_odom:=imu_heading，D18；另有 physics）發布，同時只有一個
+  /base_controller/cmd_vel：geometry_msgs/TwistStamped（Nav2 經 collision_monitor；行為只在 Nav2 閒置時經 RosIO；脫困倒車由 CoveragePatrolNode 在自己沒有導航目標時直接送）
+  /arm_controller/follow_joint_trajectory：三軸一起送；/joint_states
+  base_link→camera_color_optical_frame 靜態 TF：模擬由 UnityBridgeNode 發布（S16）；實車由上游或 V05 量測後發布
+  對齊深度：sensor_msgs/Image 16UC1（mm，0＝無效）＋camera_info，與彩色同解析度、同 frame；預設 /camera/depth/image_raw（名稱與格式待 E01 確認）
+  /imu/data：sensor_msgs/Imu，frame imu_link，只用角速度與加速度（實車 CMP10A 約 10 Hz；模擬由 UnityBridgeNode 發布，S15）
+  base_link→imu_link：靜態 TF（實車 E07 量測；模擬由 UnityBridgeNode 發布，與 base_link 重合）
+  /team/detections：vision_msgs/Detection2DArray（header 沿用影像的時間與 frame；id 為同一張影像內的編號）；/team/detector_mode：std_msgs/String
+  /team/detections_image：sensor_msgs/CompressedImage（畫上偵測框的除錯影像）
+  /team/detections_3d：vision_msgs/Detection3DArray（base_link 座標，RosIO 依 id 配對 /team/detections 的框，填 distance_m；id 與 /team/detections 相同，深度無效的不輸出）
+  /team/target_points：geometry_msgs/PoseArray（map 座標；不含車體 ignore_within_m 內的點，避免把夾著的目標記成新目標）
+  /team/target_cloud：sensor_msgs/PointCloud2（已知目標，只供除錯，costmap 不讀；不含目前目標，含已送回的；D50）
+  /team/depth_cloud_raw：sensor_msgs/PointCloud2（depth_image_proc 的原始點雲，只給 SelfFilterNode；抓取目標定位直接讀深度圖，不經過濾除；D27）
+  /team/depth_cloud：sensor_msgs/PointCloud2（相機光學座標、已去掉爪子；costmap 深度障礙層，補雷射平面以下的低矮障礙，如橋端約 0.13 m；D17）
+  /team/depth_memory：sensor_msgs/PointCloud2（map 座標；看過多次的深度障礙，定期重送給全域 costmap，重置後不遺失；D17）
+  /team/depth_memory_grid：nav_msgs/OccupancyGrid（map 座標；以車為中心的一塊視窗，記住的深度障礙格為 100、其餘 0；局部 costmap 的 StaticLayer 取代式讀取，每次用最新的 map→odom 轉換，SLAM 修正後自動對齊、舊位置不殘留；D44）
+  /team/obstacle_halo：nav_msgs/OccupancyGrid（map 座標；全域 costmap lethal 格裡孤立小障礙（牆不算、≥6 格）外圍的高成本膨脹帶，值 1–98；實車全域 costmap 的 StaticLayer 取最大值）
+  /team/nav_map：nav_msgs/OccupancyGrid（/map 加上記住的深度障礙；save_map.sh 另存成 地圖名_nav 供路徑規劃，定位仍用雷射地圖；D17）
+  localizer:=slam_toolbox（S22 備案，預設 amcl）：同樣發布 /amcl_pose 與 map→odom，但沒有 /request_nomotion_update，只用於 mission:=false
+  /team/estop：std_msgs/Bool（True＝急停，False＝解除；MissionNode、CoveragePatrolNode、ExploreGoalProxyNode 訂閱；後兩者取消進行中的導航與轉向，解除前不送新目標）
+  /team/mission_state：std_msgs/String（MissionNode 狀態轉移時發布，供 rosbag 與 Foxglove）
+  /request_nomotion_update：std_srvs/Empty（AMCL 服務；MissionNode 在 LOCALIZE 時請 AMCL 不動也用雷射更新，之後的 /amcl_pose 才算收斂）
+endlegend
+@enduml

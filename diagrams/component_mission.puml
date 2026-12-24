@@ -1,0 +1,51 @@
+@startuml component_mission
+' 元件圖｜負責：C（MissionNode、RosIO）、A（偵測與定位）、B（Nav2Navigator）（改動前告知受影響的組員）｜程式：common/、ros2/wildbot_team_ros/
+' 元件名稱＝類別或節點名稱（與類別圖 class_*.puml 一致）；介面型別與 frame 見 component_architecture.puml 的圖例
+title 元件圖｜任務執行：偵測、定位、決策與導航（bringup.launch.py）
+skinparam defaultFontSize 11
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam ArrowColor #455A64
+skinparam nodesep 45
+skinparam ranksep 65
+skinparam package {
+  BackgroundColor #FAFAFA
+  BorderColor #78909C
+}
+skinparam component {
+  BackgroundColor<<robot>> #E3F2FD
+  BackgroundColor<<official>> #F1F8E9
+}
+hide stereotype
+left to right direction
+component "機器人：感測\n（UnityBridgeNode 或實車上游，同名 topic）" as SENSE <<robot>>
+component "DetectorNode（A）\nmode：targets 或 door\ndoor_detector：yolo（實車）或 color（模擬金色門把）\n類別別名（模擬：black_bear → purple_panda_figure）" as DN
+component "TargetLocalizerNode（A）\nmode：depth（模擬與實車）" as TLN
+component "map_server＋AMCL\n（localizer:=slam_toolbox 備案：定位模式）" as AMCL <<official>>
+component "MissionNode（C）\nmission_profile：sim_task1／2／3 或 field_task1／2／3" as MN
+component "Nav2Navigator（B）\nnav2_simple_commander" as N2N
+component "RosIO、ArmSkills（C）" as RIO
+component "Nav2＋collision_monitor\n（Regulated Pure Pursuit、costmap 含深度障礙層；實車備援規劃器 GridNavfnPlanner）" as NAV2 <<official>>
+component "機器人：底盤與手臂\n（UnityBridgeNode 或實車上游，同名 topic）" as ACT <<robot>>
+component "rqt_image_view、RViz 或 rosbag（除錯）" as DBG
+
+SENSE --> DN : 彩色影像
+SENSE --> TLN : 對齊深度（模擬：S16）
+SENSE --> AMCL : /scan、odom→base_link
+SENSE --> MN : 深度 camera_info（CoverageFeed）
+DN --> TLN : /team/detections
+DN ..> DBG : /team/detections_image
+DN --> RIO : /team/detections（影像框）
+TLN --> RIO : /team/detections_3d
+TLN --> MN : /team/target_points
+MN --> DN : /team/detector_mode
+AMCL --> MN : /amcl_pose（共變異數判斷定位）\n/map（CoverageFeed，任務一搜尋，S23）\n/team/nav_map（GRASP_TARGET 停靠點離障礙物的距離）\n← /request_nomotion_update（LOCALIZE）
+AMCL --> NAV2 : /team/nav_map（任務時的規劃用地圖，D17）
+MN --> N2N
+MN --> RIO
+MN ..> DBG : /team/target_cloud
+NAV2 --> MN : /global_costmap/costmap（CoverageFeed）
+N2N --> NAV2 : NavigateToPose\nComputePathToPose（目標的路徑長度，S23）\nClearEntireCostmap（RECOVERY，全域與局部）
+NAV2 --> ACT : cmd_vel
+RIO --> ACT : cmd_vel、手臂軌跡
+@enduml

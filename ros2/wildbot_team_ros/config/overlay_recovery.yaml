@@ -1,0 +1,6 @@
+# 疊在 nav2_params.yaml 上：nav2_overlay:=overlay_recovery.yaml（S22；負責：B）
+# 何時開：實車出現定位失鎖且不會自己回來。數值是起始值，未經實測。
+amcl:
+  ros__parameters:
+    recovery_alpha_fast: 0.1
+    recovery_alpha_slow: 0.001

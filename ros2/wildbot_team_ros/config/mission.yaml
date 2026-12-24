@@ -1,0 +1,132 @@
+# MissionNode 參數（M05；模擬與實車共用，launch 參數 robot、mission_profile、waypoints_path 另外給）
+# 數值是初值、尚未實測：M05 在模擬、M06 在實車調整後更新這份。
+# 安全數值（速度上限、手臂夾限）不寫這裡，讀 configs/safety.yaml（D14）。
+# robot:=real 時 bringup.launch.py 另疊 mission_field.yaml（實車 topic 名稱等，M06），同名鍵以它為準。
+mission_node:
+  ros__parameters:
+    rate_hz: 10.0
+    # 主題名稱：待確認 E01（實車）、S16（模擬深度）；與 unity_bridge_sim.yaml、target_localizer 設定一致
+    image_topic: "/camera/color/image_raw/compressed"
+    depth_topic: "/camera/depth/image_raw"
+    camera_info_topic: "/camera/color/camera_info"
+    # INIT 要等到齊的輸入（scan、image、depth、camera_info、joint_states、tf）
+    required_sensors: ["scan", "image", "depth", "camera_info", "joint_states", "tf"]
+    front_half_angle_deg: 20.0     # front_min_m 的扇區半寬（雷射座標）
+    rear_half_angle_deg: 20.0
+    sensor_timeout_s: 2.0
+    detection_timeout_s: 0.5
+
+    arm_move_time_s: 2.0           # FollowJointTrajectory 的 time_from_start
+    arm_result_timeout_s: 10.0     # Unity 手臂約 5 s 才回報（D10）
+    # 每個手臂指令後等三軸停住、改送當前角度（ArmSkills hold）。模擬關：Unity 每個指令約 5 s（D10），會多花一倍時間。
+    arm_hold_current: false
+    grasp_settle_s: 1.0            # 夾合後等多久再讀夾爪角度
+
+    target_count_sim: 1            # docs/01 階段 4
+    target_count_field: 5
+    max_failures: 2
+    min_hits: 3                    # SEEN 目標被看到幾次才優先去夾；約 1.2 秒（TLN ≈ 2.5 Hz，Unity 實測），只擋單幀誤判
+    home_radius_m: 0.5
+    standoff_m: 0.6                # GRASP_TARGET 停靠點與目標的距離；S13 依 grasp_distance_m 調
+    merge_radius_m: 0.15           # D50
+    target_label: ""               # /team/target_points 的類別；空字串＝sim 用 purple_panda_figure、field 用 coke_can
+
+    # /amcl_pose 共變異數門檻：x、y 變異數和（m²）與 yaw 變異數（rad²）
+    localized_xy_var_m2: 0.05
+    localized_yaw_var_rad2: 0.05
+    lost_xy_var_m2: 0.5
+    lost_yaw_var_rad2: 0.5
+    localize_settle_s: 2.0         # 設定初始位姿後至少等這麼久才接受 localized
+
+    recovery_backup_mps: 0.1
+    recovery_backup_s: 1.0
+    recovery_turn_radps: 0.3
+    # RECOVERY 最後停車清除全域與局部 costmap，等這麼久讓它重新標好再選下一步；0＝不清。
+    # 要大於全域 costmap 的更新週期（nav2_params.yaml update_frequency 1 Hz），否則 path_length() 會拿到空的 costmap。
+    recovery_clear_wait_s: 1.5
+    release_backup_mps: 0.1
+    release_backup_s: 1.5
+    # 夾著時目標在 base_link 前方的距離（m）：送回途中目標進起始區（home_radius_m）就放下、夾著時不把爪上目標建成新目標。
+    # 0＝停用（模擬沿用原本做法）；實車值在 mission_field.yaml。
+    held_target_offset_m: 0.0
+    # 送回時目標離 home ≤ 這個值就放下（held_target_offset_m > 0 才用）。跨進就放，所以目標落在這個半徑的邊上；
+    # 模擬藍色起點區約 0.6 m 見方（中心到邊 0.3 m，waypoints_sim_task2_3.yaml），組員 A 2026-12-20 決定用 0.3。
+    # 和 home_radius_m（0.5，TargetMemory 不建目標、RETURN_HOME 判斷到家）分開。
+    release_radius_m: 0.3
+    # 回起始區（RETURN_HOME）時車離 home ≤ 這個值就算到，不等 Nav2 轉到 home 的朝向；0＝等 Nav2。
+    # 模擬的 home 離牆 0.35 m、實車外框外接半徑 0.41 m，朝牆角開進來後轉不到 180°（2026-12-19 任務二錄影）。
+    # 0.25 由地圖算出，2026-12-23 Unity 任務二跑 1 次成功（docs/test_log.md）；實車維持 0（mission_field.yaml）。
+    return_radius_m: 0.25
+    # 開場往前、送回集合點＋盲走（MissionRunner 檔頭）。0＝不做（模擬沿用原本做法）；實車值在 mission_field.yaml。
+    start_forward_m: 0.0
+    deliver_staging_m: 0.0
+    deliver_blind_mps: 0.0
+    # 停靠點離規劃地圖（/team/nav_map）障礙物至少 standoff_clearance_m；去停靠點超過 grasp_nav_timeout_s → NAV_FAILED。
+    # 0＝不做（模擬沿用原本做法）；實車值在 mission_field.yaml。
+    standoff_clearance_m: 0.0
+    grasp_nav_timeout_s: 0.0
+    # 夾取方向：> 0 時繞目標算每個角度「停靠點 → 夾取位置」整段的車身與夾爪餘裕，先試最寬的（MissionRunner 檔頭）；
+    # 餘裕超過這個值就不再比大小，改挑離原方向最近的。0＝不做（模擬沿用原本做法）；實車值在 mission_field.yaml。
+    approach_margin_m: 0.0
+    nav_map_topic: "/team/nav_map"
+    deliver_blind_stop_m: 0.0      # 送回盲走時雷射前方 ≤ 這個值就不前進；0＝不看（實車值在 mission_field.yaml）
+    # 近處假目標：離 base_link < near_reject_range_m（平面距離）而且 base_link 高度 < near_min_z_m 的目標偵測，
+    # 選目標與靠近都不用。0＝停用（模擬）；實車值在 mission_field.yaml。
+    near_reject_range_m: 0.0
+    near_min_z_m: 0.0
+    bridge_arm_pose: ""            # 過橋時手臂姿態；空字串＝不動（模擬）。實車在 mission_field.yaml 設 BRIDGE
+    # 回起始區到達核對（MissionRunner）：0＝不核對、用 explore_goal_checker（模擬）。實車值在 mission_field.yaml
+    home_check_s: 0.0
+    home_check_radius_m: 0.0
+    home_check_max_retries: 0
+    # 任務一開場第一次 SELECT_TASK 先停著等偵測的上限（s）：有目標被看到 min_hits 次就提早去夾，等滿才去搜尋。
+    # 0＝不等（模擬沿用原本做法）；實車值在 mission_field.yaml。要小於 SELECT_TASK 逾時（states.py，5 s）。
+    initial_scan_s: 0.0
+    target_cloud_z_m: 0.05         # /team/target_cloud（只供除錯，D50）的點高度
+
+    # 行為參數（YAML，欄位＝ApproachParams、BridgeParams、DoorParams）；robot:=sim 用 _sim，robot:=real 用 _field。
+    # 空字串＝還沒設定；行為模組已存在但參數是空字串時 MissionNode 啟動失敗。
+    # 模擬由 S13、S04、S09 填，實車由 M02、N04、M04 填。
+    # approach_params_sim 已知（A 提供，Unity 深度實測）：target_labels [purple_panda_figure]、grasp_distance_m 0.45、
+    # min_turn_radps 0.0；blind_forward_m 等手臂換算表（E01／M01），所以整串先不填
+    # S13（2026-12-14 Unity 實跑）：GRASP arm_1 95° 時熊貓要在 base_link 前 0.35 m（組員手動開車對準量得），
+    # 所以 blind_forward_m = 0.45 − 0.35 = 0.10；0.33 m 壓到熊貓頭、0.40 與 0.44 m 夾空。
+    # center_tolerance、lost_timeout_s 暫取 tests/test_target_approach.py 的值
+    approach_params_sim: "{target_labels: [purple_panda_figure], grasp_distance_m: 0.45, center_tolerance: 0.05, lost_timeout_s: 2.0, blind_forward_m: 0.10, min_turn_radps: 0.0}"
+    # M02（2026-12-17 實車，組員 A 擺罐量尺、AI 讀深度；docs/test_log.md）：手臂伸出姿勢（147.8°/82.6°）下，
+    # 罐子中心在相機原點前 ≤ 0.38 m 開始被夾爪擋住＝base_link 前 0.48 m（camera_tf.yaml x 0.1025）；
+    # 定位節點輸出罐子正面（比中心近約半徑 0.033 m），擋住時約讀 0.45 m，加 5 cm 餘裕 → grasp_distance_m 0.50。
+    # 罐子在兩爪最深處（M01 夾罐 5 次的位置）時中心在相機原點前 0.255–0.266 m＝base_link 前 0.358–0.369 m；
+    # 讀 0.50 時中心約 0.533 m → blind_forward_m = 0.533 − 0.358～0.369 ≈ 0.17。
+    # 暫定：量這個距離時罐子貼著夾爪平面，組員 A 說不是理想位置；要在理想位置夾一次確認後重量（M02）。
+    # 2026-12-18 第 1 次自主夾取（blind 0.17、速度減半）：夾起離地，但向前多走約 0.5–1 個罐身（組員 A 目測）；組員 A 決定改 0.12；第 2 次（0.12）夾起成功但組員 A 覺得少走一點，決定改 0.14。
+    # 2026-12-20 field_task1（盲走已改 odom 位移）：0.14 實際走約 0.15 m、停時相機量罐 0.365 m，夾起成功但組員 A 覺得太遠，決定改 0.15。
+    # 待確認：min_turn_radps（實車原地轉死區未量，E01）、center_tolerance、lost_timeout_s 暫沿用模擬值。
+    approach_params_field: "{target_labels: [coke_can], grasp_distance_m: 0.50, center_tolerance: 0.05, lost_timeout_s: 2.0, blind_forward_m: 0.15, min_turn_radps: 0.0}"
+    # S04，Unity 試跑一次通過、未驗收。cross_speed_mps 0.15 爬不上坡（docs/test_log.md 2026-12-11）
+    bridge_params_sim: "{align_tolerance_rad: 0.05, cross_speed_mps: 0.45, heading_kp: 1.5, max_heading_error_rad: 0.5, timeout_s: 60.0, min_turn_radps: 0.25, rail_width_m: 0.645, rail_width_tolerance_m: 0.08, lookahead_m: 0.5, stop_front_m: 0.70}"
+    # N04 實車過橋。橋尺寸為 組員 B 實量：全長約 200 cm、護欄間距 60 cm、最高 25 cm、單邊坡底邊 70 cm（坡度約 19.7°）。
+    # rail_width_m 先當「內面」間距（車寬 34.5 cm，單邊只剩約 12.7 cm）；若 60 cm 量的是中心距要改。
+    # cross_speed_mps 0.25 與 min_turn_radps 0.30 是第一次上車的保守猜測，都沒在坡上量過：模擬 0.15 爬不上、0.45 通過；
+    # 原地轉死區只有 A 的 slip_deadband 到指令 0.25 rad/s（實際約 0.10 rad/s，比例 0.26–0.41），0.30 以上沒量。
+    # stop_front_m 取小值 0.15：只在出口前 0.5 m 內才看，橋尾後面沒牆時避免誤判。
+    # 2026-12-20 第二次實測：雷射（高 30 cm）看不到 25 cm 的護欄，橋上沒有擬合；下坡朝向偏 5°～11° 偏到護欄（誤差小於死區轉不動）。
+    # 所以加 min_track_radps（直行中誤差 > 3° 至少 0.3 rad/s）、pose_offset_weight（用定位位姿修橫向，lookahead 1.0 讓修正不要太急）、
+    # imu_heading（直行中用 EKF 朝向保持方向）、heading_kp 1.5→3.0。
+    # 2026-12-20 第三趟：雷射在入口停車時擬合到 62 次「護欄」（誤判），把橋軸與橫向基準固定成錯的，之後的位姿修正全被蓋掉；
+    # 所以 rail_fit: 0（實車不用雷射擬合護欄）、max_track_radps 0.5（直行中角速度上限，不要猛烈修正）。
+    # 上車速度不夠爬時一次加 0.05，改這裡並在 docs/test_log.md 記證據。
+    # 2026-12-21 teleop1 第 1 趟（組員 A 決定方案 C）：Nav2 停在入口偏西 12 cm（定位與橋端標示都準，差 ≤ 3 cm），
+    # 護欄每邊只剩 12.75 cm，上坡貼到西側護欄。入口改用 bridge_goal_checker（xy 0.05，nav2_params.yaml），
+    # 且對正前偏移 > 4 cm 先轉 45° 倒車修正（最多 2 次，倒車 0.1 m/s）。
+    bridge_params_field: "{align_tolerance_rad: 0.05, cross_speed_mps: 0.25, heading_kp: 3.0, max_heading_error_rad: 0.5, timeout_s: 40.0, min_turn_radps: 0.30, rail_width_m: 0.60, rail_width_tolerance_m: 0.05, lookahead_m: 1.0, stop_front_m: 0.15, min_track_radps: 0.30, pose_offset_weight: 1.0, imu_heading: 1.0, track_deadband_rad: 0.05, rail_fit: 0.0, max_track_radps: 0.5, entry_offset_tolerance_m: 0.04, entry_shift_angle_rad: 0.785, entry_shift_speed_mps: 0.1, entry_shift_max_tries: 2.0}"
+    # S09：DoorOpening 的值。門把由 DetectorNode 顏色偵測（detector_sim.yaml door_detector: color），
+    # 框是整塊金色（橫桿＋右端的球＋斜桿，斜桿超出畫面上緣），所以 aim_x 是負的。
+    # 2026-12-16 Unity（S22 相機 640×400、俯 25.3°）校正（docs/test_log.md）：把球調到 12/15 壓得下去的位置
+    # base_link (0.316, +0.008) 時，框 nx −0.314、/team/detections_3d 距離 0.4095 m → aim_x −0.31、press 0.41。
+    # distance_tolerance_m 0.01：ALIGN 從遠處接近、一進容差就停；±0.02 時停在 0.424–0.429，其中 0.426、0.429 兩次
+    # ABOVE_HANDLE 到不了（arm_1 停在 95.9，夾爪被門把擋住），0.4095–0.424 都到得了（2026-12-16 Unity 5 筆）。
+    # push_time_s 6.0、retreat_s 0.0（2026-12-17 Unity，S22 相機後）：5 s 推完再後退，門自己闔回 6°；8 s 會把車推進門框、
+    # 轉 44° 後 LOCALIZATION_LOST；6 s＋後退 2 s 為 2/5（直直推完後退的門停在 8°）。推完不後退，車留在門口擋著門。
+    door_params_sim: "{handle_label: red_bar, press_distance_m: 0.41, distance_tolerance_m: 0.01, center_tolerance: 0.05, aim_x: -0.31, lost_timeout_s: 3.0, min_turn_radps: 0.0, arm_settle_s: 1.0, creep_max_m: 0.20, push_speed_mps: 0.1, push_time_s: 6.0, timeout_s: 120.0, retreat_s: 0.0}"
+    door_params_field: "{handle_label: red_bar, press_distance_m: 0.41, distance_tolerance_m: 0.01, center_tolerance: 0.05, aim_x: -0.31, lost_timeout_s: 3.0, min_turn_radps: 0.0, arm_settle_s: 1.0, creep_max_m: 0.20, push_speed_mps: 0.1, push_time_s: 6.0, timeout_s: 120.0, retreat_s: 0.0}"  # M04 12/21 起點＝sim 值，上車再量

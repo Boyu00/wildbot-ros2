@@ -1,0 +1,30 @@
+# 實車關節角 ↔ Unity 手臂偏移的換算表（S01；程式：ros2/wildbot_team_ros/wildbot_team_ros/unity_codec.py 的 ArmSimMapping）
+#
+#   unity_offset_deg = sign * (實車角度_deg - real_zero_deg)
+#
+# name：實車 arm_controller 的關節名稱（決策 D14；E01 以實車 /joint_states 再確認）
+# unity_axis：StudentArmBridge.cs 的 axis1（big_U_self_v2_1）、axis2（big_U_self_v2__1__1）、
+#             gripper（grap2_v2_1 與 grap2_v2_Mirror__1 一起動）
+# real_zero_deg：Unity 偏移 0 時對應的實車角度（度）。待確認：M01 在 Unity 對照實車照片（tools/m01_arm_mapping_fit.py）
+# sign：Unity 偏移增加時實車角度增加為 1，減少為 -1。待確認：M01
+#
+# 目前全是暫定值（S06，2026-12-10 組員 C 選擇先用暫定值），只給模擬用；待確認：E01／M01 對照實車姿態後改。
+#   arm_1：偏移 29.3°（手臂伸出姿勢一個點：爪尖 Unity x 0.367、高 0.114 m 對實車尺量 0.37、0.12；正負號仍是假設）。
+#   arm_2：假設 Unity 角度＝實車角度（同一點吻合；Unity 匯入姿勢 150° 落在 D14 範圍內，沒有 URDF 佐證）。
+#   gripper：S06 實測 Unity 值越大越張開、約 0° 全合（Unity 沒有夾爪關節極限，低於 0° 會交叉穿過），
+#            所以把 Unity 0° 對到 D14 夾爪下限 168°，ArmLimits 夾限就能擋住交叉；實車哪一端是合起仍待 E01／M01。
+#
+# 值是 null 時 unity_bridge_node 不接受手臂指令，tests/test_unity_codec.py 的設定檔測試會失敗。
+joints:
+  - name: arm_1_joint
+    unity_axis: axis1
+    real_zero_deg: 29.3  # 2026-12-14：實車 149.3° 對 Unity 120°（爪尖位置吻合），只有這一個校正點
+    sign: 1            # 暫定
+  - name: arm_2_joint
+    unity_axis: axis2
+    real_zero_deg: 0.0   # 暫定
+    sign: 1            # 暫定
+  - name: gripper_joint
+    unity_axis: gripper
+    real_zero_deg: 168.0   # 暫定
+    sign: 1            # 暫定

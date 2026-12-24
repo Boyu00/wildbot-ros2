@@ -1,0 +1,5 @@
+<library path="wildbot_navfn_grid">
+  <class type="wildbot_navfn_grid::GridNavfnPlanner" base_class_type="nav2_core::GlobalPlanner">
+    <description>NavFn 的成本場改成精確 8 方向 Dijkstra、路徑離散回溯（N01 D39）</description>
+  </class>
+</library>

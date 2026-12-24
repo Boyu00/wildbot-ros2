@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Outputs from test runs
+output/
+*.log
+
+# Large files: keep on cloud drive, link from README
+*.pt
+*.pth
+*.onnx
+*.engine
+datasets/
+runs/
+
+# Recordings
+*.mp4
+*.mov
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ROS 2 bags
+bags/
+*.db3
+*.mcap
+
+# Mapping keyframes for landmark detection (S19)
+keyframes/
+
+# Local-only notes
+CLAUDE.local.md

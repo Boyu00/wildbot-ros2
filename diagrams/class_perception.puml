@@ -1,0 +1,123 @@
+@startuml class_perception
+' 類別圖｜負責：A（common.detection／geometry、DetectorNode、TargetLocalizerNode）、B（common.landmarks、KeyframeRecorderNode）
+' 名稱必須與程式逐字一致；單位一律 SI（m、rad、s）。<<ref>>（灰色虛線框）＝完整定義在別張類別圖，這裡只畫關係
+title 類別圖｜感知：偵測、定位與地標
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #455A64
+skinparam packageStyle rectangle
+skinparam nodesep 25
+skinparam ranksep 70
+skinparam class {
+  BackgroundColor<<ref>> #ECEFF1
+  BorderColor<<ref>> #90A4AE
+  BorderStyle<<ref>> dashed
+}
+hide empty members
+hide <<ref>> circle
+set namespaceSeparator none
+left to right direction
+
+package "ros2/wildbot_team_ros（A 偵測與定位／B 導航／C 任務、介面與橋接）" {
+  class DetectorNode <<rclpy.Node>>
+  class TargetLocalizerNode <<rclpy.Node>> {
+    mode: str（depth）
+  }
+  class KeyframeRecorderNode <<rclpy.Node>>
+}
+
+package "common.detection／geometry（A）" {
+  class YoloDetector {
+    weights_path: str
+    labels: list[str]
+    min_confidence: float
+    aliases: dict[str, str]
+    detect(image_bgr: ndarray) : list[Detection]
+  }
+  class ColorDetector {
+    label: str
+    hsv_lower: tuple[int, int, int]
+    hsv_upper: tuple[int, int, int]
+    roi_xyxy: tuple[int, int, int, int]
+    min_area_px: int
+    detect(image_bgr: ndarray) : list[Detection]
+  }
+  note bottom of ColorDetector : 模擬門把（金色）用；實車門把用 YoloDetector
+  class PinholeCamera {
+    fx: float
+    fy: float
+    cx: float
+    cy: float
+    deproject(u: float, v: float, depth_m: float) : tuple[float, float, float]
+    depth_from_height(box_height_px: float, object_height_m: float) : float
+    box_depth(depth_m: ndarray, box_xyxy: tuple[float, float, float, float], min_m: float, max_m: float, percentile: float) : float | None
+  }
+}
+
+package "common.landmarks（B）" {
+  class LandmarkError {
+    ValueError：地標認不到或不唯一（S19、D26）
+  }
+  class LandmarkParams <<dataclass>> {
+    bridge_min_length_m: float
+    bridge_max_length_m: float
+    bridge_min_width_m: float
+    bridge_max_width_m: float
+    rail_min_length_m: float
+    rail_max_thickness_m: float
+    rail_max_angle_rad: float
+    wall_dilate_m: float
+    min_fill_ratio: float
+    clearance_m: float
+    door_standoff_m: float
+    door_cluster_radius_m: float
+    wall_search_m: float
+    wall_min_length_m: float
+    door_min_hits: int
+    keyframe_step_m: float
+    keyframe_step_rad: float
+    deck_free_ramp_max_m: float
+    deck_free_min_cells: int
+    {static} from_dict(doc: dict) : LandmarkParams
+  }
+  class BridgeLandmark <<dataclass>> {
+    end_a: Pose2D
+    end_b: Pose2D
+    length_m: float
+    width_m: float
+  }
+  class Keyframe <<dataclass>> {
+    stamp_s: float
+    jpeg: bytes
+    depth_mm: ndarray
+    map_from_camera: ndarray
+    camera: PinholeCamera
+  }
+  class KeyframeStore {
+    root: Path
+    {static} should_record(last: Pose2D | None, now: Pose2D, step_m: float, step_rad: float) : bool
+    save_home(pose: Pose2D) : None
+    load_home() : Pose2D
+    save(frame: Keyframe) : None
+    load() : list[Keyframe]
+  }
+  class LandmarkFinder {
+    params: LandmarkParams
+    find_bridge(laser: Grid, nav: Grid) : BridgeLandmark
+    find_door_front(laser: Grid, handle_points_xy: ndarray, viewer_xy: ndarray) : Pose2D
+    {static} compose_waypoints(base: dict, found: dict[str, Pose2D | None]) : tuple[dict, list[str]]
+  }
+}
+
+class Grid <<ref>>
+
+KeyframeRecorderNode --> KeyframeStore
+KeyframeStore ..> Keyframe
+LandmarkFinder --> LandmarkParams
+LandmarkFinder ..> BridgeLandmark : 產生
+LandmarkFinder ..> LandmarkError
+LandmarkFinder ..> Grid
+DetectorNode --> YoloDetector
+DetectorNode --> ColorDetector
+TargetLocalizerNode --> PinholeCamera
+@enduml

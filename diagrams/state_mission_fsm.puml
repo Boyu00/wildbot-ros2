@@ -1,0 +1,87 @@
+@startuml state_mission_fsm
+' 任務狀態機（模擬三個任務與實車競賽共用）｜負責：C（改動前告知受影響的組員）｜程式：common/mission/states.py 的 MissionState、MissionEvent、TRANSITIONS
+' 狀態與事件名稱必須與程式逐字一致；ACTIVE、NEEDS_POSE 是群組，不是 MissionState 成員
+' 模擬與實車都由 MissionNode 執行這個狀態機；一次只跑一個任務，mission_profile 決定是哪一個（sim_task1／field_task1：抓目標送回；sim_task2／field_task2：過橋；sim_task3／field_task3：開門）
+title 任務狀態機 MissionState（模擬與實車共用；一次一個任務；v6）
+skinparam defaultFontSize 12
+skinparam StateBackgroundColor #F5F9FF
+skinparam StateBorderColor #1565C0
+skinparam nodesep 60
+skinparam ranksep 60
+skinparam ArrowColor #455A64
+
+[*] --> INIT
+state INIT : 檢查 /scan、影像、對齊深度、/joint_states 與 TF\n手臂回 HOME、夾爪全開、開始錄 rosbag
+state LOCALIZE : 在已知點設定 AMCL 初始位姿\n（起始區或橋出口），等共變異數收斂
+
+INIT -down-> LOCALIZE : SENSORS_READY
+
+state ACTIVE {
+  state NEEDS_POSE {
+    state SELECT_TASK : TaskPlanner 依 mission_profile 的固定規則決定下一步\n任務一：夾著→送回；有已知目標→最近的；\n否則→覆蓋搜尋給的點（沒有時才用搜尋視點）\n任務二：過橋；任務三：開門
+    state NAVIGATE : Nav2 前往目標點：目標前停靠點、起始區放置點、\n橋入口、門前、覆蓋搜尋點或搜尋視點\n搜尋途中 TaskPlanner 選得出 GRASP_TARGET → TARGET_FOUND
+    state APPROACH_TARGET : TargetApproach 視覺伺服對位\n（模擬：熊貓；實車：鋁罐）
+    state GRASP : ArmSkills.grasp()：下降、夾合、抬起\n由夾爪角度判斷有沒有夾到
+    state RELEASE : 在放置點放下目標、退後
+    state CROSS_BRIDGE : BridgeCrossing
+  }
+  state OPEN_DOOR : DoorOpening\n壓住門把後前推
+
+  SELECT_TASK -down-> NAVIGATE : TASK_SELECTED
+  NAVIGATE -up-> SELECT_TASK : ARRIVED_VIEWPOINT\nTARGET_FOUND
+  NAVIGATE -down-> APPROACH_TARGET : ARRIVED_TARGET
+  NAVIGATE -down-> RELEASE : ARRIVED_HOME_WITH_TARGET
+  NAVIGATE -down-> CROSS_BRIDGE : ARRIVED_BRIDGE
+  NAVIGATE -down-> OPEN_DOOR : ARRIVED_DOOR
+  APPROACH_TARGET -up-> GRASP : ALIGNED
+  GRASP -up-> SELECT_TASK : GRASP_OK
+  RELEASE -up-> SELECT_TASK : RELEASED
+  OPEN_DOOR -up-> SELECT_TASK : BEHAVIOR_DONE
+}
+
+state RECOVERY : 停車、退後；失去定位時改成原地慢轉讓 AMCL 收斂\n最後停車清除 costmap，等它重新標好（急停解除時不退後、不清除）\n同一類失敗 max_failures 次就不再選\n（TARGET_LOST、記成到不了的抓取導航失敗不計）
+state ESTOP : 停車並保持
+state DONE : 停車、停止錄 rosbag\n（需要人介入時也停在這裡）
+
+LOCALIZE -down-> SELECT_TASK : LOCALIZED
+INIT -right-> DONE : SENSORS_MISSING\nSAFETY_STOP
+LOCALIZE -up-> DONE : STEP_TIMEOUT\nSAFETY_STOP
+CROSS_BRIDGE -up-> LOCALIZE : BEHAVIOR_DONE
+SELECT_TASK -up-> DONE : ALL_DONE
+NAVIGATE -up-> DONE : ARRIVED_HOME
+
+ACTIVE -up-> RECOVERY : STEP_TIMEOUT
+NEEDS_POSE -up-> RECOVERY : LOCALIZATION_LOST
+NAVIGATE -up-> RECOVERY : NAV_FAILED\nTARGET_DROPPED
+APPROACH_TARGET -up-> RECOVERY : TARGET_LOST
+GRASP -up-> RECOVERY : GRASP_FAILED
+CROSS_BRIDGE -up-> RECOVERY : BEHAVIOR_FAILED
+OPEN_DOOR -up-> RECOVERY : BEHAVIOR_FAILED
+RECOVERY -down-> SELECT_TASK : RECOVERED
+RECOVERY -up-> DONE : STEP_TIMEOUT
+ACTIVE -up-> ESTOP : SAFETY_STOP
+RECOVERY -up-> ESTOP : SAFETY_STOP
+ESTOP -down-> RECOVERY : SAFETY_CLEAR
+DONE -right-> [*]
+
+legend bottom
+  NEEDS_POSE 是群組：LOCALIZATION_LOST 對群組內每個狀態都成立（OPEN_DOOR 除外）。同一條線寫兩個事件＝兩個轉移。
+  ACTIVE 是群組：STEP_TIMEOUT、SAFETY_STOP 對群組內每個狀態都成立，
+  所以每個狀態都要有逾時（MissionMachine.timeout_s）。LOCALIZATION_LOST 除了 OPEN_DOOR：
+  DoorOpening 只用相機與前方雷射、不用地圖位姿，推門時雷射看到地圖上沒有的開門，
+  AMCL 一定發散（S09 2026-12-16 Unity 2/3 因此中斷）；任務三開完門就結束。
+  SELECT_TASK 已沒有下一步（且沒有注入覆蓋搜尋）時 ALL_DONE 優先於 LOCALIZATION_LOST：
+  任務做完不為定位原地轉圈（S09 2026-12-17：推門後車停在門口，14 次有 4 次在此失去定位）。
+  LOCALIZE 只在已知點重設位姿（開場、過橋後）；比賽中失去定位走 RECOVERY，
+  不得把位姿重設到固定點。LOCALIZE 或 RECOVERY 逾時 → DONE，等人處理。
+  SAFETY_STOP 只由人工急停（/team/estop）觸發；INIT、LOCALIZE 時急停直接 DONE
+  （還沒定位，解除後不能跳過 LOCALIZE 繼續），要重新啟動；SafetyGate 的速度夾限
+  只把速度歸零，不觸發事件。下一步規則做完（任務一送回 target_count 個或沒有目標與視點；
+  任務二過完橋；任務三門推開）：mission_profile 含 RETURN_HOME 且不在起始區 → 選 RETURN_HOME
+  （到達後 ARRIVED_HOME → DONE）；其他情況（已在起始區，或任務三不含 RETURN_HOME）→ ALL_DONE。
+  搬運途中夾爪角度顯示目標掉落 → TARGET_DROPPED。
+  SEARCH 途中只要 TaskPlanner 選得出 GRASP_TARGET（看到 min_hits 次以上的目標）就 TARGET_FOUND：
+  取消導航、回 SELECT_TASK 改去夾；不算失敗，這個搜尋點不記成去過（S23）。
+  TaskType：GRASP_TARGET、DELIVER_TARGET、BRIDGE、DOOR、SEARCH、RETURN_HOME
+endlegend
+@enduml

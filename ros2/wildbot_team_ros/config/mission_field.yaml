@@ -1,0 +1,76 @@
+# MissionNode 的實車覆蓋值（M06）：bringup.launch.py robot:=real 時疊在 mission.yaml 之後，只寫和模擬不同的鍵。
+# 檔名照 A 的 detector_field.yaml、target_localizer_field.yaml 用 _field。沒寫的鍵沿用 mission.yaml。
+# M06 驗收要「記錄與模擬不同的參數」：就是這份檔＋configs/arm_poses_real.yaml。
+#
+# topic 依 E01 實測（docs/platform_notes.md「實車」，2026-12-13）：
+# - 彩色壓縮 /camera/color/image_raw/compressed 30 Hz。
+# - 深度 /camera/depth/image_raw 是 1280×800、沒有對齊彩色（1280×720）；MissionNode 只用它判斷感測器到齊，
+#   定位由 TargetLocalizerNode 處理（A，PR #34 軟體對齊）。
+# - 彩色 camera_info 內參全是 0（原因待確認，E01）；MissionNode 只等它到齊，不用內參。
+mission_node:
+  ros__parameters:
+    image_topic: "/camera/color/image_raw/compressed"
+    depth_topic: "/camera/depth/image_raw"
+    camera_info_topic: "/camera/color/camera_info"
+    # 實車 arm_controller 到 time_from_start 就回報（Unity 約 5 s，D10）。新程式第一次上車先慢（D14）：
+    # 先用 3 s，M01 實測後再縮短。2026-12-22 實車任務一試過 2 s（夾取 19.5 → 約 17 s、放下 15.3 → 12 s，資料見
+    # docs/test_log.md 2026-12-22 M02 一節）；比賽後組員 A 決定合併時維持 3 s（任務二、三沒用 2 s 試過）。
+    arm_move_time_s: 3.0
+    arm_result_timeout_s: 10.0
+    # 實車 hold（ArmSkills）：舵機停在離目標 1.3–2.3° 會一直出力發熱，改送當前角度。
+    # 停住的判斷照組員 A 在車上用的（tools/m02_move_hold.sh，PR #55）：每 0.25 s 取一筆，
+    # 三軸連續 3 次變化都 ≤ 0.25°（讀值會在相鄰兩格 0.24° 跳）。尚未用 MissionNode 在實車跑過。
+    arm_hold_current: true
+    arm_settle_tol_deg: 0.25
+    arm_settle_count: 3
+    arm_settle_poll_s: 0.25
+    arm_settle_timeout_s: 5.0
+    arm_hold_move_time_s: 0.5
+    # grasp() 到 CARRY 後再等幾秒、重讀夾爪角度送一次（M02，PR #77）：抬起時夾爪先被壓緊，
+    # 約 1 s 後被防卡死退回，第一次 hold 的目標會比實際緊 3–4 ticks 而升溫。3 s 是組員 A 台架選定、
+    # 實測 3 次的值（60 s 約 47 → 38–39 °C、罐子穩）；少於 2 s 沒測過。0＝不重送。完整流程還沒驗證。
+    arm_hold_regrip_delay_s: 3.0
+    # 夾著罐子時罐子在 base_link 前方的距離：2026-12-20 實車兩次 field_task1，CARRY 時 /team/detections_3d（base_link）
+    # 量到 0.35–0.36 m（bag field_task1_20261220_094857、091204）。MissionRunner 用它判斷送回時罐子已進起始區就放下，
+    # MissionNode 用它把爪上罐子的偵測排除在 TargetMemory 外。
+    held_target_offset_m: 0.36
+    # 回起始區照舊等 Nav2 抵達（模擬 0.25，見 mission.yaml）；實車沒試過提早算到。
+    return_radius_m: 0.0
+    # 近處假罐子（組員 A 2026-12-21 決定）：假的高度約 −0.01～−0.03 m，近處真罐子約 0.04 m 以上
+    # （12/20–12/21 field_task1 各 bag 的 /team/detections_3d）。只擋近處：2 m 外的真罐子高度也可能讀到負值。
+    near_reject_range_m: 0.6
+    near_min_z_m: 0.0
+    # 組員 A 2026-12-21：開場先往前 0.4 m（起點 b 正前方 1.75 m 的罐子偵測器看不到、1.4 m 才看到）；
+    # 送回先開到 home 外 0.7 m 的集合點，再以 0.1 m/s 盲走到罐子在 home 上才放（home 旁已放的罐子讓 Nav2 規劃不到 home，
+    # bag field_task1_20261221_132918 第四個罐子 NAV_FAILED 兩次）。
+    # 2026-12-21 第二次（bag field_task1_20261221_135305）：0.4 m 還沒出起點區就轉 → 改 1.0；
+    # 罐子進 0.2 m 就放落在起始區外 → 走集合點時改成罐子到 home 才放（組員 A：起始區固定，放的位置固定）。未實車驗證。
+    start_forward_m: 1.0
+    deliver_staging_m: 0.7
+    deliver_blind_mps: 0.1
+    # 組員 A 2026-12-21：停靠點離地圖障礙物至少 0.25 m（車身半寬約 0.19 m＋6 cm），去停靠點超過 30 s 還沒到就先跳過該罐子
+    # （bag field_task1_20261221_140904：罐子離橋 0.08 m，停靠點選在離橋角 0.13 m 處，車卡 98 s）。未實車驗證。
+    standoff_clearance_m: 0.25
+    grasp_nav_timeout_s: 30.0
+    # 2026-12-22 組員 A：中間貼橋的罐子一直從橋的兩端方向夾、撞橋。上面的 0.25 m 只看停靠點車中心，離線重算
+    # （地圖 field_1221_teleop1_nav、罐子 (1.636, 1.619)）從北、南、西來選到的角度前進時車身都壓到橋。
+    # 改成比整段路的餘裕後都選東側（垂直橋面），車身餘裕 0.17–0.20 m。0.08 是 AI 選的值，未實車驗證。
+    approach_margin_m: 0.08
+    # 送回盲走：safety.yaml 的前方停車是關的，盲走自己看雷射。前方 ≤ 0.4 m 就不前進（別台車等）。
+    # 依據 bag field_task1_20261221_140904：兩次正常盲走前方 ±20° 最近 0.79–1.18 m（手臂沒擋到雷射），卡在橋邊時 0.37 m。
+    # 0.25 的距離檢查也套到盲走路線（組員 A：注意盲走會不會卡到車身）。0.4 是 AI 依資料選的值，未實車驗證。
+    deliver_blind_stop_m: 0.4
+    # 送回時罐子離 home ≤ 這個值就放下（覆蓋 mission.yaml 的 0.3，只在實車）。
+    # 組員 A 2026-12-21：0.3 放下時罐子落在起始區邊緣，改 0.25（未實測）。
+    release_radius_m: 0.25
+    # N04：上橋前抬手臂到 BRIDGE（configs/arm_poses_real.yaml），下橋停車後回 HOME；失敗＝不上橋
+    bridge_arm_pose: "BRIDGE"
+    # 回起始區到達核對（2026-12-21 組員 A 決定）：teleop1 第 2 趟起點墊子讓 AMCL 錯約 8 cm、explore 容差 0.20 判到達，
+    # 實際停在離起點約 28 cm。改用 home_goal_checker（xy 0.08），到達後停車請 AMCL 原地更新 3 s（約 3 次），
+    # 離 home > 0.10 m 就重新導航，最多 2 次；半徑比 0.08 大一點，定位小跳動不會白跑一趟。
+    home_check_s: 3.0
+    home_check_radius_m: 0.10
+    home_check_max_retries: 2
+    # 任務一開場先停著等偵測（M02，組員 A 2026-12-21 決定 3 s）：12/20 run3 開場罐子就在畫面裡，
+    # 但第一次選下一步時還不到 min_hits 次，先往搜尋點開走、1.8 s 後才改去夾。看到 min_hits 次就提早結束。
+    initial_scan_s: 3.0

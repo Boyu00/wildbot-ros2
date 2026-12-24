@@ -1,0 +1,15 @@
+# S19 驗收用的真值（gold reference；非系統產出）。只給 tools/check_landmarks.py 對照，
+# 不得進入控制迴路或偵測器（D12）。座標是 map 座標：x = Unity Z、y = -Unity X。
+# 來源（都在偵測器輸出之前取得，不是從 _nav 地圖或偵測結果反推）：
+#   home            Unity 按 Play 後車子的位置，各趟建圖 bag 起點（configs/waypoints_sim_task2_3.yaml，S03）。
+#   door_front      Assets/Prefabs/Racing2026.prefab：latch_V4_handle_v2_1 沿 Transform 鏈算出世界座標
+#                   Unity (0.0432, 0.008, -2.1115) → map (-2.1115, -0.0432)；門板 door_slab_v14_1 在 map (-2.1465, 0.2968)。
+#                   door_front = 門把平面往場內 door_standoff_m（0.6 m）。注意：這是 handle 物件的原點，
+#                   實際 red_bar 網格中心可能偏離原點（FBX 內部偏移未計入），所以 y 有未知偏差。
+#   bridge_ramp_a/b 橋長 2.00 m（Assets/Models/bridge，D17），沿 y 軸，中心 x=0.45（S03 以雷射真值對照，
+#                   見 waypoints_sim_task2_3.yaml）；兩個斜坡外端在 y=-1.00 與 y=+1.00。
+#                   橋的 FBX 巢狀偏移沒有逐一展開，x 以 S03 的量測為準。
+home: {x: 1.501, y: 1.649, yaw_deg: 180.0}
+bridge_ramp_a: {x: 0.45, y: -1.00}
+bridge_ramp_b: {x: 0.45, y: 1.00}
+door_front: {x: -1.5115, y: -0.0432}

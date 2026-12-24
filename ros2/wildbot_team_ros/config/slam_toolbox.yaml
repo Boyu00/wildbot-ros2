@@ -1,0 +1,82 @@
+# slam_toolbox 參數（mapping.launch.py 使用；決策 D02；負責：B）
+#
+# apt 版 2.8.5 的地圖在 +x、+y 邊會掉牆（上游 PR #911 尚未進 apt）：從 2.8.5 原始碼套用
+# ros2/patches/slam_toolbox-map-edge.patch 建置，覆蓋 apt 版。apt 有含修正的版本後即可移除。
+#
+# 以 slam_toolbox 2.8.5（Jazzy apt）附的 config/mapper_params_online_async.yaml 為底，
+# 標「改」的是本組改過的值，其餘照預設。模擬與實車共用這份（決策 D10）。
+#
+# 雷射：模擬 Unity 180 條、每 2°、0.05–10 m（E05 擷取）；實車 Oradar MS200 0.03–12 m。
+# 數值都是建圖前的初值，S02 在 Unity 實測後調整，結果記入 docs/test_log.md。
+slam_toolbox:
+  ros__parameters:
+
+    # Plugin params
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
+    ceres_preconditioner: SCHUR_JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None
+
+    # ROS Parameters
+    odom_frame: odom
+    map_frame: map
+    base_frame: base_link          # 改：UnityBridgeNode 與上游都用 base_link（待確認：E01 實車 TF 樹）
+    scan_topic: /team/scan        # scan_resample_node 把 /scan 補成固定點數（實車 MS200 點數不固定）
+    use_map_saver: true
+    mode: mapping
+
+    debug_logging: false
+    throttle_scans: 1
+    transform_publish_period: 0.02
+    map_update_interval: 2.0       # 改（預設 5.0）：explore_lite 依 /map 找邊界，地圖更新快一點才不會等太久
+    resolution: 0.05
+    restamp_tf: false
+    min_laser_range: 0.0
+    max_laser_range: 10.0          # 改（預設 20.0）：Unity LiDAR 最遠 10 m；實車 MS200 超過 10 m 的點也捨棄
+    minimum_time_interval: 0.5
+    transform_timeout: 0.2
+    tf_buffer_duration: 30.0
+    stack_size_to_use: 40000000
+    enable_interactive_mode: false # 改（預設 true）：不用 RViz 手動調整位姿圖
+
+    # General Parameters
+    use_scan_matching: true
+    use_scan_barycenter: true
+    minimum_travel_distance: 0.2   # 改（預設 0.5）：場地小、每 2° 一條雷射較稀疏，關鍵幀密一點
+    minimum_travel_heading: 0.1    # 改（預設 0.5；原 0.2 rad）：角落小幅轉動時 SLAM 也要更新，map→odom 才不會落後 3–5°（D38）
+    check_min_dist_and_heading_precisely: true   # 改（原 false）：false 時第一道關卡只看距離 ≥ 0.179 m、不看轉角，只轉不走不會比對，直走又常隔 0.35–0.4 m；true 讓兩道關卡條件一致（D38，2.8.5 以上才有此參數）
+    scan_buffer_size: 10
+    scan_buffer_maximum_scan_distance: 10.0
+    link_match_minimum_response_fine: 0.1
+    link_scan_maximum_distance: 1.5
+    loop_search_maximum_distance: 3.0
+    do_loop_closing: true
+    loop_match_minimum_chain_size: 10
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.35
+    loop_match_minimum_response_fine: 0.45
+
+    # Correlation Parameters - Correlation Parameters
+    correlation_search_space_dimension: 0.5
+    correlation_search_space_resolution: 0.01
+    correlation_search_space_smear_deviation: 0.1
+
+    # Correlation Parameters - Loop Closure Parameters
+    loop_search_space_dimension: 8.0
+    loop_search_space_resolution: 0.05
+    loop_search_space_smear_deviation: 0.03
+
+    # Scan Matcher Parameters
+    distance_variance_penalty: 0.5
+    angle_variance_penalty: 1.0
+
+    fine_search_angle_offset: 0.00349
+    coarse_search_angle_offset: 0.349
+    coarse_angle_resolution: 0.0349
+    minimum_angle_penalty: 0.9
+    minimum_distance_penalty: 0.5
+    use_response_expansion: true
+    min_pass_through: 1
+    occupancy_threshold: 0.1

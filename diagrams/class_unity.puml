@@ -1,0 +1,119 @@
+@startuml class_unity
+' 類別圖｜負責：C｜模擬與實車的差異只放在這裡與 launch 參數；純 Python 的部分不 import rclpy
+' 名稱必須與程式逐字一致；單位一律 SI（m、rad、s）。<<ref>>（灰色虛線框）＝完整定義在別張類別圖，這裡只畫關係
+title 類別圖｜模擬專用：UnityBridgeNode 與換算、雜訊模型
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #455A64
+skinparam packageStyle rectangle
+skinparam nodesep 25
+skinparam ranksep 70
+skinparam class {
+  BackgroundColor<<ref>> #ECEFF1
+  BorderColor<<ref>> #90A4AE
+  BorderStyle<<ref>> dashed
+}
+hide empty members
+hide <<ref>> circle
+set namespaceSeparator none
+left to right direction
+
+package "ros2/wildbot_team_ros（A 偵測與定位／B 導航／C 任務、介面與橋接）" {
+  class UnityBridgeNode <<rclpy.Node>> {
+    只在模擬啟動：9090–9093 WebSocket ↔ 與實車相同的 topic 與 action
+  }
+  class UnityCodec {
+    純 Python，不 import rclpy；Unity 座標（左手、y 朝上）↔ ROS（x 前、y 左）
+    full_scale_linear_mps: float
+    full_scale_angular_radps: float
+    laser_x_m: float
+    sent_velocity(linear_mps: float, angular_radps: float) : tuple[float, float]
+    wheel_command(linear_mps: float, angular_radps: float) : dict
+    parse_scan(msg: dict) : UnityScan
+    parse_depth(msg: dict) : ndarray | None
+  }
+  class ArmSimMapping {
+    純 Python；configs/arm_sim_mapping.yaml
+    joint_names: list[str]
+    gripper_joint: str
+    from_yaml(path: str) : ArmSimMapping（classmethod）
+    to_unity(positions_rad: list[float]) : dict[str, float]
+    from_unity_result(result: dict, sent_offsets_deg: dict[str, float]) : list[float]
+  }
+  class DepthNoiseModel {
+    純 Python＋numpy；模擬 Gemini 深度的雜訊與有效範圍（S16）
+    min_m: float
+    max_m: float
+    noise_coeff_per_m: float
+    apply(depth_mm: ndarray) : ndarray
+  }
+  class ImuNoiseModel {
+    S15：純 Python；白雜訊＋啟動時抽一次的固定零偏
+    gyro_noise_std_radps: float
+    accel_noise_std_mps2: float
+    gyro_bias_radps: tuple[float, float, float]
+    accel_bias_mps2: tuple[float, float, float]
+    apply(imu: UnityImu) : UnityImu
+  }
+  class CommandedOdometry {
+    S15：sim_odom:=commanded；只依輪速指令開迴路推算，車被擋住仍累加
+    pose: tuple[float, float, float]
+    linear_mps: float
+    angular_radps: float
+    set_command(linear_mps: float, angular_radps: float) : None
+    step(dt_s: float) : tuple[float, float, float]
+  }
+  class ImuHeadingOdometry {
+    S02：sim_odom:=imu_heading；位置用 Unity 物理、航向累加 IMU 轉角，不經時鐘（D18）
+    S18：雜訊開關：位移乘 distance_scale、IMU 雜訊轉角讓航向與之後的位移偏轉
+    root_to_base_m: tuple[float, float]
+    distance_scale: float
+    pose: tuple[float, float, float] | None
+    step(unity_pose: tuple[float, float, float], turned_rad: float, turn_noise_rad: float) : tuple[float, float, float]
+    reset() : None
+  }
+  class CmdVelGate {
+    S18：照實車控制器處理 cmd_vel；上限讀 configs/safety.yaml（D25）
+    max_linear_mps: float
+    max_angular_radps: float
+    timeout_s: float
+    from_safety_yaml(path: str, timeout_s: float) : CmdVelGate（classmethod）
+    accept(linear_mps: float, angular_radps: float, now_s: float) : tuple[float, float]
+    expired(now_s: float) : bool
+  }
+  class ScanNoiseModel {
+    S18：/scan 只留上游相同的角度範圍，距離加高斯雜訊
+    angle_min_rad: float
+    angle_max_rad: float
+    range_noise_std_m: float
+    apply(scan: UnityScan) : UnityScan
+  }
+  class UnityScan <<dataclass>> {
+    angle_min_rad: float
+    angle_increment_rad: float
+    range_min_m: float
+    range_max_m: float
+    ranges_m: list[float]
+    odom_pose: tuple[float, float, float] | None
+    imu: UnityImu | None
+  }
+  class UnityImu <<dataclass>> {
+    S15：imu_link（ROS 慣例）；兩次掃描之間的平均值
+    angular_velocity_radps: tuple[float, float, float]
+    linear_acceleration_mps2: tuple[float, float, float]
+    window_s: float
+  }
+}
+
+UnityBridgeNode --> UnityCodec
+UnityBridgeNode --> ArmSimMapping
+UnityBridgeNode --> DepthNoiseModel
+UnityCodec ..> UnityScan : 產生
+UnityScan *-- UnityImu
+UnityBridgeNode --> ImuNoiseModel
+UnityBridgeNode --> CommandedOdometry
+UnityBridgeNode --> ImuHeadingOdometry
+UnityBridgeNode --> CmdVelGate
+UnityBridgeNode --> ScanNoiseModel
+ScanNoiseModel ..> UnityScan
+@enduml

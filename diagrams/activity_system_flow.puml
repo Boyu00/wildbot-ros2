@@ -1,0 +1,84 @@
+@startuml activity_system_flow
+' 系統運作流程（活動圖）｜負責：C｜對應文件：docs/01_系統運作流程.md
+' 模擬與實車走同一個流程；差異（機器人層、mission_profile、偵測模型、定位模式）見右側註記
+title WildBot 系統運作流程（模擬與實車共用；賽前自動建圖、賽中定位）
+skinparam defaultFontSize 11
+skinparam ActivityBackgroundColor #F5F9FF
+skinparam ActivityBorderColor #1565C0
+skinparam PartitionBorderColor #78909C
+skinparam ArrowColor #455A64
+
+start
+partition "階段 0　賽前準備（模擬：建一次三項共用（D22）；實車：12/15 場地開放後）" {
+  :mapping.launch.py：explore_lite 自主探索\nslam_toolbox＋Nav2 建圖，不需遙控;
+  :存 map（pgm、yaml）與 posegraph;
+  :記錄航點（地圖上有名字的座標 x、y、車頭朝向）\n到 configs/waypoints_*.yaml：起始區、橋入口、橋出口、門前、\n搜尋視點（停在這裡相機看得到目標可能出現的區域）\n記法：開車到該處，抄下 AMCL 位置;
+}
+partition "階段 1　啟動與自檢（INIT）" {
+  :bringup.launch.py robot:=sim｜real mission_profile:=…\n模擬：UnityBridgeNode；實車：上游容器＋IMU EKF\n再啟動 map_server、AMCL、Nav2 與本組節點;
+  :開始錄 rosbag2（行車紀錄器，失敗時可回放）\n錄 /scan、偵測結果、狀態、cmd_vel;
+  if (逾時內收到 /scan、影像、深度、\n/joint_states 與 TF？) then (是)
+    :手臂回 HOME、夾爪全開;
+  else (否)
+    :回報缺少哪一項，停在 DONE;
+    stop
+  endif
+}
+partition "階段 2　定位（LOCALIZE）" {
+  :告訴 AMCL（在已存地圖上定位）\n「車子現在在起始區」;
+  :等 AMCL 的猜測集中（位置共變異數收斂）\n才開始做任務;
+}
+fork
+  partition "3A　LiDAR（Nav2 內部，約 10 Hz）" {
+    repeat
+      :AMCL 拿 /scan 和已存地圖比對\n修正里程計（odom）累積的誤差（map→odom）;
+      :costmap 依 LiDAR 即時標出地圖上沒有的障礙物\n（比賽：對手車；練習：人推箱子模擬對手車）;
+      :collision_monitor 前方過近就停車;
+    repeat while (任務進行中？) is (是)
+  }
+fork again
+  partition "3B　視覺（≥ 5 Hz）" {
+    repeat
+      :DetectorNode：YOLO 偵測目標\n（模擬：熊貓；實車：coke_can）;
+      :TargetLocalizerNode → 目標在 map 的位置\n用對齊深度（模擬由 S16 提供）;
+      :TargetMemory 記住看過的目標：\n新偵測離已記住的目標 ≤ 0.15 m → 視為同一個，只更新位置\n＞ 0.15 m → 記成新目標\n已送回起始區的目標標成 DELIVERED，不再去夾;
+      :costmap 的深度層把相機看到的罐子標成障礙\n（LiDAR 掃描平面高於鋁罐，看不到；D50）;
+    repeat while (任務進行中？) is (是)
+  }
+fork again
+  partition "4–7　決策（MissionNode，10 Hz）" {
+    repeat
+      :TaskPlanner 依 mission_profile 的固定規則決定下一步\n任務一：夾著→送回；有已知目標→最近的；\n否則→覆蓋搜尋給的點（沒有時才用搜尋視點）\n任務二：過橋；任務三：開門;
+      if (還有下一步？) then (是)
+        :Nav2 前往目標點\n（規劃路徑＋Regulated Pure Pursuit 跟隨）;
+        :任務行為：對位→夾取／放下、過橋、壓把推門\n行為期間 Nav2 閒置，指令經 SafetyGate;
+        if (成功？) then (是)
+          :更新目標狀態與得分紀錄\n過橋後在橋出口重設 AMCL;
+        else (否)
+          :RECOVERY：停車、退後、清除 costmap\n同一類失敗 max_failures 次就不再選（TARGET_LOST 不計）;
+        endif
+      else (這個任務做完或沒有可做的)
+        break
+      endif
+    repeat while (還有下一步？) is (是)
+  }
+end fork
+partition "階段 8　結束（DONE）" {
+  :停車（任務一、二已由 RETURN_HOME 回到起始區）;
+  :停止錄 rosbag2，留存供賽後檢討;
+}
+stop
+
+note right
+  <b>模擬與實車的差異（其他完全相同）</b>
+  機器人層：UnityBridgeNode ↔ 上游容器＋IMU EKF
+  mission_profile（一次跑一個任務）：
+  sim_task1（抓一隻熊貓送回）↔ field_task1（鋁罐，雙車同場）
+  sim_task2 ↔ field_task2（過橋）；sim_task3 ↔ field_task3（開門）
+  偵測：course_best.pt（熊貓）＋顏色偵測（門把，D28）↔ coke_can＋門把（red_bar）
+  對齊深度：Unity 加裝（S16）↔ Gemini
+  odom（里程計，靠自身運動推算位置）：
+  Unity 物理速度積分（錄影；S15 可改開迴路＋IMU 融合）↔ 開迴路推算＋IMU 融合
+  Unity 的 scanner 真值只用於驗收，不進控制迴路。
+end note
+@enduml

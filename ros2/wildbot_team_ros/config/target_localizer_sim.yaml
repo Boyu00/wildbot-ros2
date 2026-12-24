@@ -1,0 +1,15 @@
+# TargetLocalizerNode 模擬設定（S12，D07 depth 模式）。
+# 模擬還缺：深度影像（S16）、base_link→camera_color_optical_frame 的 TF（相機外參）、map→odom（AMCL）。
+target_localizer_node:
+  ros__parameters:
+    mode: "depth"
+    depth_topic: "/camera/depth/image_raw"        # 待確認：S16 決定模擬的 topic 名稱
+    camera_info_topic: "/camera/color/camera_info" # UnityBridgeNode 的 camera_info_topic
+    base_frame: "base_link"
+    map_frame: "map"
+    target_labels: ["purple_panda_figure"]          # DetectorNode 已把 black_bear 改名
+    min_depth_m: 0.15
+    max_depth_m: 2.0              # S13（2026-12-14 Unity 實跑）：4.0 時從起點會追 3 m 外的紫熊貓，停靠點落在金字塔旁
+    sync_slop_s: 0.1
+    tf_timeout_s: 0.1
+    ignore_within_m: 0.0          # 待 S13 量：夾著熊貓時它離 base_link 多遠，取略大的值

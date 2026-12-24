@@ -1,0 +1,151 @@
+@startuml class_core
+' 類別圖｜負責：C（common.types、common.safety）、A／B／C（各自的行為）｜common.types 的介面改動前告知受影響的組員
+' 名稱必須與程式逐字一致；單位一律 SI（m、rad、s）。<<ref>>（灰色虛線框）＝完整定義在別張類別圖，這裡只畫關係
+' 規則：common/ 不得 import rclpy、websockets 或 Unity 相關模組
+title 類別圖｜核心契約：共用型別、行為與安全
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #455A64
+skinparam packageStyle rectangle
+skinparam nodesep 25
+skinparam ranksep 70
+skinparam class {
+  BackgroundColor<<ref>> #ECEFF1
+  BorderColor<<ref>> #90A4AE
+  BorderStyle<<ref>> dashed
+}
+hide empty members
+hide <<ref>> circle
+set namespaceSeparator none
+left to right direction
+
+package "common.types（C）" {
+  class Pose2D <<dataclass>> {
+    x: float
+    y: float
+    yaw: float
+  }
+  class Detection <<dataclass>> {
+    label: str
+    confidence: float
+    box_xyxy: tuple[float, float, float, float]
+    distance_m: float | None
+  }
+  class Observation <<dataclass>> {
+    stamp_s: float
+    pose: Pose2D
+    front_min_m: float
+    rear_min_m: float
+    ranges_m: list[float]
+    angles_rad: list[float]
+    detections: list[Detection]
+    image_width: int
+    gripper_rad: float | None
+    gripper_temp_c: float | None
+    odom_pose: Pose2D | None
+    odom_yaw_rad: float | None
+  }
+  class Command <<dataclass>> {
+    v_mps: float
+    w_radps: float
+    arm_pose: str | None
+    contact_mode: bool
+  }
+  enum BehaviorStatus {
+    RUNNING
+    SUCCEEDED
+    FAILED
+  }
+  interface RobotIO {
+    observe() : Observation
+    send(cmd: Command) : None
+    stop() : None
+  }
+  interface Navigator {
+    go_to(goal: Pose2D, position_only: bool, precise: bool) : None
+    status() : BehaviorStatus
+    cancel() : None
+    set_initial_pose(pose: Pose2D) : None
+    path_length(goal: Pose2D) : float | None
+    clear_costmaps() : bool
+  }
+}
+
+package "common.behaviors（A 目標／B 過橋／C 開門）" {
+  class TargetApproach {
+    reset(target: Pose2D) : None
+    step(obs: Observation) : tuple[Command, BehaviorStatus]
+  }
+  class BridgeCrossing {
+    {static} nearest_ends(start: Pose2D, end_a: Pose2D, end_b: Pose2D) : tuple[Pose2D, Pose2D]
+    reset(entry: Pose2D, exit: Pose2D) : None
+    step(obs: Observation) : tuple[Command, BehaviorStatus]
+    entry_shifts() : int
+  }
+  class DoorOpening {
+    reset() : None
+    step(obs: Observation) : tuple[Command, BehaviorStatus]
+  }
+  class ApproachParams <<dataclass>> {
+    target_labels: list[str]
+    grasp_distance_m: float
+    center_tolerance: float
+    lost_timeout_s: float
+    blind_forward_m: float
+    min_turn_radps: float
+  }
+  class BridgeParams <<dataclass>> {
+    align_tolerance_rad: float
+    cross_speed_mps: float
+    heading_kp: float
+    max_heading_error_rad: float
+    timeout_s: float
+    min_turn_radps: float
+    rail_width_m: float
+    rail_width_tolerance_m: float
+    lookahead_m: float
+    stop_front_m: float
+    min_track_radps: float
+    pose_offset_weight: float
+    imu_heading: float
+    track_deadband_rad: float
+    rail_fit: float
+    max_track_radps: float
+    entry_offset_tolerance_m: float
+    entry_shift_angle_rad: float
+    entry_shift_speed_mps: float
+    entry_shift_max_tries: float
+  }
+  class DoorParams <<dataclass>> {
+    handle_label: str
+    press_distance_m: float
+    distance_tolerance_m: float
+    center_tolerance: float
+    aim_x: float
+    lost_timeout_s: float
+    min_turn_radps: float
+    arm_settle_s: float
+    creep_max_m: float
+    push_speed_mps: float
+    push_time_s: float
+    timeout_s: float
+    retreat_s: float = 2.0
+  }
+}
+
+package "common.safety（C）" {
+  class SafetyGate {
+    max_v_mps: float
+    max_w_radps: float
+    stop_distance_m: float | None
+    filter(cmd: Command, obs: Observation) : Command
+  }
+  class ArmLimits {
+    clamp_rad(joint: str, value_rad: float) : float
+  }
+}
+
+TargetApproach --> ApproachParams
+BridgeCrossing --> BridgeParams
+DoorOpening --> DoorParams
+@enduml

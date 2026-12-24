@@ -1,0 +1,148 @@
+@startuml class_mission
+' 類別圖｜負責：C（common.mission）、A（common.world）
+' 名稱必須與程式逐字一致；單位一律 SI（m、rad、s）。<<ref>>（灰色虛線框）＝完整定義在別張類別圖，這裡只畫關係
+title 類別圖｜任務邏輯：狀態機、下一步規則與目標記憶
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #455A64
+skinparam packageStyle rectangle
+skinparam nodesep 25
+skinparam ranksep 70
+skinparam class {
+  BackgroundColor<<ref>> #ECEFF1
+  BorderColor<<ref>> #90A4AE
+  BorderStyle<<ref>> dashed
+}
+hide empty members
+hide <<ref>> circle
+set namespaceSeparator none
+left to right direction
+
+package "common.mission（C）" {
+  enum TaskType {
+    GRASP_TARGET
+    DELIVER_TARGET
+    BRIDGE
+    DOOR
+    SEARCH
+    RETURN_HOME
+  }
+  enum MissionProfile {
+    SIM_TASK1
+    SIM_TASK2
+    SIM_TASK3
+    FIELD_TASK1
+    FIELD_TASK2
+    FIELD_TASK3
+    allowed() : set[TaskType]
+  }
+  class MissionTask <<dataclass>> {
+    type: TaskType
+    goal: Pose2D
+    target_id: int | None
+    exit_pose: Pose2D | None
+  }
+  class TaskPlanner {
+    profile: MissionProfile
+    target_count: int
+    max_failures: int
+    min_hits: int
+    home: Pose2D
+    home_radius_m: float
+    viewpoints: list[Pose2D]
+    bridge_ends: tuple[Pose2D, Pose2D] | None
+    door_front: Pose2D | None
+    standoff_m: float
+    deliver: Pose2D | None
+    choose(pose: Pose2D, holding: bool, targets: list[TrackedTarget], completed: set[TaskType], visited_viewpoints: set[int], failures: dict[TaskType, int], search_goal: Callable[[], Pose2D | None] | None) : MissionTask | None
+  }
+  class MissionRunner {
+    純 Python；MissionNode 每 0.1 s 呼叫 tick()；RobotIO、Navigator 與手臂由 MissionNode 注入
+    tick(now_s: float, sensors_ready: bool, localized: bool, localization_lost: bool, estop: bool) : MissionState
+    target_cloud() : list[Pose2D]
+    held_target_position() : Pose2D | None
+    checking_home() : bool
+  }
+  class StandoffSelector {
+    夾取停靠點：規劃得到、車身放得下；不行就繞目標換方向
+    record_failure(target: Pose2D, yaw: float) : None
+    choose(goal: Pose2D, target_id: int | None, target: Pose2D | None) : Pose2D | None
+  }
+  class BlindDelivery {
+    送回：Nav2 到 home 外的集合點，再盲走到 home 放下
+    active() : bool
+    start(now_s: float) : None
+    cancel() : None
+    staging_goal() : Pose2D | None
+    step(now_s: float, held: Pose2D | None) : tuple[Command | None, MissionEvent | None, str]
+  }
+  class TargetHistory {
+    目標失敗紀錄：到不了、暫時跳過的位置
+    mark_unreachable(position: Pose2D) : None
+    is_unreachable(position: Pose2D) : bool
+    skip(position: Pose2D, now_s: float) : None
+    nav_failed(position: Pose2D, now_s: float) : bool
+    selectable(targets: list[TrackedTarget], now_s: float) : list[TrackedTarget]
+  }
+  class MissionMachine {
+    state: MissionState
+    fire(event: MissionEvent) : MissionState
+    timeout_s(state: MissionState) : float
+  }
+  enum MissionState {
+    （12 個，見 state_mission_fsm）
+  }
+  enum MissionEvent {
+    （26 個，見 state_mission_fsm）
+  }
+}
+
+package "common.world（A）" {
+  enum TargetStatus {
+    SEEN
+    TAKEN
+    DELIVERED
+    GONE
+  }
+  class TrackedTarget <<dataclass>> {
+    id: int
+    label: str
+    position: Pose2D
+    hits: int
+    last_seen_s: float
+    status: TargetStatus
+  }
+  class TargetMemory {
+    merge_radius_m: float
+    home: Pose2D
+    home_radius_m: float
+    update(label: str, points: list[Pose2D], stamp_s: float, ignore_near: Pose2D | None) : None
+    targets(status: TargetStatus) : list[TrackedTarget]
+    mark(target_id: int, status: TargetStatus) : None
+  }
+}
+
+' MissionRunner 用到的介面與行為都由 MissionNode 注入；畫成一條線，不逐一連
+package "由 MissionNode 注入（定義在其他類別圖；ArmSkills 是鴨子型別，common 不 import ros2）" as INJECTED {
+  class RobotIO <<ref>>
+  class Navigator <<ref>>
+  class ArmSkills <<ref>>
+  class SafetyGate <<ref>>
+  class TargetApproach <<ref>>
+  class BridgeCrossing <<ref>>
+  class DoorOpening <<ref>>
+  class CoverageSearch <<ref>>
+}
+MissionRunner ..> INJECTED
+
+TargetMemory *-- TrackedTarget
+TaskPlanner --> MissionProfile
+TaskPlanner ..> MissionTask : 產生
+MissionMachine --> MissionState
+MissionRunner --> MissionMachine
+MissionRunner --> TaskPlanner
+MissionRunner --> StandoffSelector
+MissionRunner --> BlindDelivery
+MissionRunner --> TargetHistory
+MissionRunner --> TargetMemory
+@enduml

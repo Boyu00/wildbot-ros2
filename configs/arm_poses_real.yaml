@@ -1,0 +1,88 @@
+# 實車手臂姿態（M01）。模擬的姿態在 configs/arm_poses_sim.yaml（S06），兩份不共用數值。
+#
+# 格式與 arm_poses_sim.yaml 相同：角度是 arm_controller 的關節角（度），ArmSkills（M05）轉成 rad、
+# 經 ArmLimits 夾限（configs/safety.yaml，D25）後三軸一起送 /arm_controller/follow_joint_trajectory。
+# 上游 kros_car：伺服 0–1000 ticks＝0–240°（0–4.189 rad）。
+#
+# 全部是 null：尚未在實車量測。null 的姿態 ArmSkills.move_to() 會拒絕並記錄原因，所以 robot:=real 的 INIT
+# （回 HOME）在 M01 填好前一定失敗，這是預期的。量測方法：tools/real_arm_teach.py，步驟見
+# docs/notes/M06_實車上線準備.md「M01 手臂」。可以先參考模擬值（arm_poses_sim.yaml），但換算表未對照實車前不能直接抄。
+#
+# E01 已知（docs/platform_notes.md「手臂伸出姿勢」，2026-12-13）：收合姿勢（例如 60°/15°）與模擬 HOME（35°/60°）
+# 會擋住相機；要用相機時的伸出姿勢是 arm_1 148.6°、arm_2 81.6°、夾爪 211.4°，而且要沿已知路徑移過去
+# （起始 56°/57° 只轉 arm_1 90°→120°→150°，再把 arm_2 加到 82°）。ArmSkills 一次送到目標、不走中間點，
+# 所以各姿態之間的直接移動都要在 M01 實測不會撞到車體或相機。
+# 夾爪：E01 已知角度越小越合（docs/platform_notes.md「手臂與 USB 的狀況」：168° 合、240° 開，不要低於 168°，
+# 也是 configs/safety.yaml 的夾爪夾限）。M01 要量的是舵機實際停得住的全開、空夾全合值（目標與停住的位置有差會持續發熱）。
+# 上游有夾爪防卡死（夾住東西時自動退 10 ticks ≈ 2.4° 並擋住繼續夾合，直到送出張開指令）與 70 °C 過熱自動張開，
+# 量「夾著罐子」的角度時會受影響。
+# 2026-12-15 實車（docs/test_log.md）：送 237.4° 停在 235.4°，所以全開取實際停住的 235.4°（目標＝停住值才不會持續出力發熱）；
+# 送 168°（夾限下限）空夾停在 169.9–170.2°、夾直立罐停在 172.8–173.0°。
+# 2026-12-17（M02）：上游 gripper_max_ticks 改 975（234°，ros2/docker/host_configs.md），大於 234° 的指令會被驅動截斷。
+# 2026-12-19 定案全開用 228（送 234 實際停約 232，停著會升溫）。
+gripper_open_deg: 228.0
+gripper_closed_deg: 168.0
+# 夾合後實際角度離 gripper_closed_deg 在這範圍內＝沒夾到。M01 量：real_arm_teach.py grip-sample 空夾 5 次與夾直立罐 5 次，
+# tools/m01_gripper_margin.py 取兩群中間（分不開時不給值）。null 時 grasp() 會明確失敗並記錄原因。
+# 2026-12-15 實車各 5 次：空夾離全合最多 2.2°、夾罐最少 4.8°，間隙 2.6°，取中間 3.5°（組員 C 決定最小間隙用 2°）。
+# 注意：夾罐時目標 168° 與停住的 172.8° 差約 5°，夾著不放時舵機會一直出力發熱（每夾一次升 2–4 °C）。
+# 2026-12-19 M02 改 5.0（界線 173°）：新條件（張開 228、hold 開、GRASP 高度送 168°）空夾 5 次停 169.92–170.16°（1 次 172.32°），
+# 夾罐 5 次停 174.00–174.24°，`grasp()` 夾罐抬到 CARRY 停 173.76–174.00°；3.5（界線 171.5°）會把 172.32° 的空夾判成夾到（A 12/19 決定）。
+gripper_empty_margin_deg: 5.0
+# GRASP 與 HOME 同一個手臂角度（M02），不用先到 PRE_GRASP。
+use_pre_grasp: false
+
+# 2026-12-18 實車（docs/test_log.md「M01／M06 手臂姿態與任務節點上車」）：五個姿態先用 record 讀到的停住角度填，transitions grasp 走完沒撞。
+# 2026-12-19 M02 改成指令角度（見 poses 內的說明）：HOME、GRASP、RELEASE、CARRY 以 M02 實測的「送 X → 停 Y」為準，
+# 夾爪張開 228；原本 CARRY 停住值 132.5°（罐底離地 3–4 cm）和夾爪 174.5° 取消。
+# ABOVE_HANDLE、PRESS_HANDLE：實體門試教時指尖最高只到門把木頭球中間，搆不到上方，未填（M04 討論開門方式）。
+poses:
+  # M02 2026-12-19 定案（組員 A 與 組員 C 對齊）：yaml 統一存「要送出的指令角度」，旁邊寫「送 X → 停 Y」；
+  # 夾爪張開統一 228（送 234 實際停約 232，停著會升溫；上游 gripper_max_ticks 975 ＝ 234°，大於 234° 的指令會被截斷）。
+  # HOME、GRASP、RELEASE 手臂高度相同：HOME→GRASP 3 輪實測送 147.6 或 146.64 都停 146.64–146.88°
+  # （docs/data/2026-12-18_M02_自主夾取三次/home_to_grasp_3輪.txt）。
+  HOME:            # 行走時的姿態；實車要看得到前方
+    # 沿用 12/15 M01 夾罐姿勢；12/17 開機讀值 147.6°/82.6°。送 147.6 → 停約 146.64–146.88°。
+    arm_1_deg: 147.6
+    arm_2_deg: 82.3
+    gripper_deg: 228.0
+  PRE_GRASP:       # use_pre_grasp 為 false，ArmSkills 不會用到；仍是 12/18 record 的停住角度（非指令角度）
+    arm_1_deg: 146.9
+    arm_2_deg: 82.6
+    gripper_deg: 228.0
+  GRASP:           # 夾取高度，夾爪仍張開；grasp() 到位後再送 gripper_closed_deg
+    # 指令角度。12/17 從 CARRY 放下送 146.64° → 停 145.92°、arm_2 送 82.8 → 停 82.80；包覆夾罐、抬起成功 3 次。
+    # 12/18 從 HOME 送過來停 146.64–146.88°，高度與 HOME 相同。
+    arm_1_deg: 146.64
+    arm_2_deg: 82.8
+    gripper_deg: 228.0
+  CARRY:           # 夾著罐子抬起，不擋相機與 LiDAR；夾爪保持夾合
+    # 指令角度：往上抬會少走約 1.5–2°。12/17 送 139.48° → 停 140.88–141.12°，罐子離地約 5–7 mm（A：「這個高度可以」）。
+    # 12/19 組員 C：main 原本 3–4 cm 沒有特別原因，改用這個低高度；下次上車量 arm_1 溫度與會不會刮地。
+    # gripper 168 要配「到不了就維持當前位置」（tools/m02_move_hold.sh 或 ArmSkills hold）。
+    arm_1_deg: 139.48
+    arm_2_deg: 82.8
+    gripper_deg: 168.0
+  BRIDGE:          # 過橋時抬高手臂（N04）：不能用 CARRY（爪尖只高過地面幾 cm，過不了 25 cm 的坡）
+    # 2026-12-20 組員 C 指定先用 arm_1 115.7°、arm_2 82.6°：這是 M01 換算表照片 2（docs/data/2026-12-18_M01_手臂姿態照片）
+    # 實際到過、拍過側面照的姿勢。爪尖離地高度沒量，上車前要尺量並確認比坡高 25 cm 多出餘裕。
+    # 夾爪用空夾停住值 170.2°（不是 168°：空夾送 168 會停在 170 並持續出力發熱）。arm_1 撐著會發熱（12/18 在 134° 20 s 升 10 °C），
+    # 過橋後 MissionRunner 回 HOME；一次從 HOME 附近送到 115.7° 約 31°，第一次上車旁邊要有人。
+    arm_1_deg: 115.7
+    arm_2_deg: 82.6
+    gripper_deg: 170.2
+  RELEASE:         # 在起始區放低，夾爪全開
+    # 和 HOME 同一組角度：HOME 的高度＝夾罐的高度，手臂回到這個高度罐子就落地，再張開夾爪。
+    # 12/17 手動放下罐子有落地；ArmSkills.release() 整段（RELEASE → HOME）12/19 空爪在實車跑過（夾爪停 226.3°），有罐子的還沒跑。
+    # ArmSkills.release()：先送這組手臂角度＋夾爪維持現在的夾罐角度，停住後才送這組（張開），再回 HOME（M02 12/21 組員 A）。
+    arm_1_deg: 147.6
+    arm_2_deg: 82.3
+    gripper_deg: 228.0
+  ABOVE_HANDLE:    # 夾爪在門把（red_bar）壓下端的正上方（M04 在實體門量）
+    arm_1_deg: 77.0
+    arm_2_deg: 128.4
+    gripper_deg: 174.0
+  PRESS_HANDLE:    # 壓下門把並保持，DoorOpening 以 contact_mode 前推（M04）
+    arm_1_deg: 98.0
+    arm_2_deg: 127.4
+    gripper_deg: 174.0

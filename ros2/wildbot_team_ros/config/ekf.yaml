@@ -1,0 +1,41 @@
+# robot_localization EKF：融合 IMU 角速度與 odom 線速度，發布 odom→base_link（決策 D03）。
+# 實車（robot:=real，E07）與模擬演練（robot:=sim sim_odom:=commanded，S15）用同一份。
+# 參數名稱對照 https://github.com/cra-ros-pkg/robot_localization/blob/jazzy-devel/params/ekf.yaml（2026-12-10 查閱）
+#
+# *_config 的 15 個布林依序為：
+#   x, y, z, roll, pitch, yaw, vx, vy, vz, vroll, vpitch, vyaw, ax, ay, az
+# 最上層 key 是節點名稱，只對根命名空間的節點生效；加 namespace 啟動時要改成 /<ns>/ekf_filter_node。
+ekf_filter_node:
+  ros__parameters:
+    frequency: 30.0
+    sensor_timeout: 0.5        # IMU、odom 約 10 Hz；超過 0.5 s 沒資料就只做預測
+    two_d_mode: false          # D35：要讓 odom→base_link 帶 roll、pitch（過橋坡道、墊高時感測器投影才不錯）；z 靠 odom0 的 z＝0 鎖住
+    publish_tf: true           # odom→base_link 只由 EKF 發布；wit_ros2_imu 的 publish_tf 要關（E07）
+    print_diagnostics: true
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom
+
+    # 上游開迴路 odom（模擬：UnityBridgeNode sim_odom:=commanded）。只用線速度；
+    # vy 融合 0 當作非完整約束。角速度不用，航向只靠 IMU。
+    odom0: /base_controller/odom
+    odom0_config: [false, false, true,       # z＝0：沒有它，pitch 加上前進速度會讓 z 漂（replay 140 s 漂 0.10 m）
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+    odom0_queue_size: 10
+    odom0_differential: false
+
+    # CMP10A（實車 wit_ros2_imu；模擬 UnityBridgeNode），frame imu_link。只用 z 角速度。
+    imu0: /imu/data
+    imu0_config: [false, false, false,
+                  true,  true,  false,        # roll、pitch（D35）；yaw 不用絕對值，只用下面的 yaw 角速度（無磁力計）
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 10
+    imu0_differential: false
+    imu0_remove_gravitational_acceleration: true

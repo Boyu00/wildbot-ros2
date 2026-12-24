@@ -1,0 +1,54 @@
+@startuml component_mapping
+' 元件圖｜負責：B（改動前告知受影響的組員）｜程式：common/、ros2/wildbot_team_ros/
+' 元件名稱＝類別或節點名稱（與類別圖 class_*.puml 一致）；介面型別與 frame 見 component_architecture.puml 的圖例
+title 元件圖｜賽前自動建圖：探索、巡邏與脫困（mapping.launch.py）
+skinparam defaultFontSize 11
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam ArrowColor #455A64
+skinparam nodesep 45
+skinparam ranksep 65
+skinparam package {
+  BackgroundColor #FAFAFA
+  BorderColor #78909C
+}
+skinparam component {
+  BackgroundColor<<robot>> #E3F2FD
+  BackgroundColor<<official>> #F1F8E9
+}
+hide stereotype
+top to bottom direction
+component "機器人：感測\n（UnityBridgeNode 或實車上游，同名 topic）" as SENSE <<robot>>
+component "ScanResampleNode（B）\n建圖時把掃描補成固定點數" as SRN
+component "KeyframeRecorderNode（B）\n建圖時存影格與起始位姿（record_keyframes）" as KFR
+component "slam_toolbox＋explore_lite\n（賽前自動建圖）" as MAP <<official>>
+component "CoveragePatrolNode（B）\n探索後巡邏沒看過的空地、沿牆繞一圈，再回起點" as CPN
+component "ExploreGoalProxyNode（B）\n實車建圖：探索目標挪到可停靠格，\n送出前預檢可達，進行中的目標沒結束就不換，\n記住失敗的探索目標，失敗後沿軌跡倒退（巡邏目標也經這裡）" as EGP
+component "Nav2＋collision_monitor\n（Regulated Pure Pursuit、costmap 含深度障礙層；實車備援規劃器 GridNavfnPlanner）" as NAV2 <<official>>
+component "機器人：底盤與手臂\n（UnityBridgeNode 或實車上游，同名 topic）" as ACT <<robot>>
+component "map_server＋AMCL（任務時）" as AMCL <<official>>
+
+SENSE --> SRN : /scan
+SRN --> MAP : /team/scan
+SENSE --> KFR : 彩色、深度、camera_info（S19）
+SENSE --> CPN : 深度 camera_info\n/scan（脫困倒車，啟用時）
+MAP --> CPN : /map、explore/status
+MAP --> EGP : explore_navigate_to_pose（探索目標）
+CPN --> EGP : patrol_navigate_to_pose\n（實車建圖的巡邏目標，D36）
+CPN <--> NAV2 : ① 見圖例
+EGP <--> NAV2 : ② 見圖例
+CPN ..> ACT : /base_controller/cmd_vel\n（脫困倒車，啟用時）
+EGP ..> ACT : /base_controller/cmd_vel\n（目標失敗後脫困；急停與結束時送零速）
+NAV2 --> ACT : cmd_vel
+MAP ..> AMCL : 存好的地圖
+
+legend bottom
+  ① CoveragePatrolNode ↔ Nav2
+    送出：NavigateToPose；ComputePathToPose（巡邏目標的路徑長度）；Spin（到點後轉向看；先查哪一側轉得過去）
+    收到：/global_costmap/costmap；/plan（到不了就放棄）；/local_costmap/costmap（轉向看之前檢查外框）
+  ② ExploreGoalProxyNode ↔ Nav2
+    送出：navigate_to_pose；compute_path_to_pose（送出前預檢）；backup（脫困與沿軌跡倒退都不行時的備案）
+    收到：/global_costmap/costmap；/local_costmap/costmap（脫困時的障礙，含深度層）；另直接收機器人的 /scan（脫困）
+  深度障礙與地圖加寬（/team/padded_map 等）見 component_obstacles；/team/estop 見 component_architecture 的圖例
+endlegend
+@enduml

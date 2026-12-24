@@ -1,0 +1,14 @@
+diff --git a/explore/src/frontier_search.cpp b/explore/src/frontier_search.cpp
+index 6085fd8..d4b9c71 100644
+--- a/explore/src/frontier_search.cpp
++++ b/explore/src/frontier_search.cpp
+@@ -110,6 +110,9 @@ Frontier FrontierSearch::buildNewFrontier(unsigned int initial_cell,
+   unsigned int ix, iy;
+   costmap_->indexToCells(initial_cell, ix, iy);
+   costmap_->mapToWorld(ix, iy, output.initial.x, output.initial.y);
++  // WildBot：size 從 1 起算（含起始格），加總也要含起始格，否則中心往地圖原點偏（上游 issue #57）
++  output.centroid.x = output.initial.x;
++  output.centroid.y = output.initial.y;
+ 
+   // push initial gridcell onto queue
+   std::queue<unsigned int> bfs;

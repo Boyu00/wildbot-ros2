@@ -1,0 +1,21 @@
+<!--
+  實車建圖的探索目標專用（D34）：和 navigate_real_recovery.xml 相同的重規劃與 Lattice→NavFn 備援，
+  但沒有恢復行為：規劃或控制一失敗就結束，由 ExploreGoalProxyNode 接手——先沿開進來的軌跡倒退（TrailRetreat），
+  倒不了才等 5 s、倒退 0.30 m（與 navigate_real_recovery.xml 的恢復相同，只是改由代理節點執行）。
+  抵達只看位置：FollowPath 用 explore_goal_checker（yaw 容差放寬），不為了探索目標的朝向原地轉。
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="NavigateWithReplanning">
+      <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+      <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+      <RateController hz="1.0">
+        <Fallback name="PlannerFallback">
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="NavFn" error_code_id="{compute_path_error_code}"/>
+        </Fallback>
+      </RateController>
+      <FollowPath path="{path}" controller_id="{selected_controller}" goal_checker_id="explore_goal_checker" error_code_id="{follow_path_error_code}"/>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>

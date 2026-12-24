@@ -1,0 +1,6 @@
+# run7 試用（2026-12-21 組員 C 要求測試）：由 waypoints_field.yaml（run6）換算。
+# run6 牆格對齊 run7（旋轉 −2.1°、平移 (0.100, 0.070) m，平均誤差 2.2 cm）後轉換；未在實車核對。
+home: {x: 0.134, y: 3.181, yaw_deg: -2.1}
+bridge_end_a: {x: 1.147, y: 0.232, yaw_deg: 87.9}
+bridge_end_b: {x: 1.255, y: 3.180, yaw_deg: 87.9}
+door_front: {x: 2.721, y: 1.675, yaw_deg: -2.1}

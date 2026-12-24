@@ -1,0 +1,107 @@
+@startuml sequence_target_grasp
+' 抓取目標並送回起始區（模擬任務一：熊貓；實體任務一：鋁罐，雙車同場）｜負責：A（TargetApproach、TargetMemory、偵測）＋C（MissionNode、ArmSkills）
+' 程式：ros2/wildbot_team_ros/、common/behaviors/target_approach.py、common/world.py
+title 時序圖：抓一個目標並送回起始區（模擬與實車共用）
+skinparam defaultFontSize 11
+skinparam ArrowColor #455A64
+autonumber "<b>0."
+
+participant "TargetLocalizerNode" as TLN
+participant "MissionNode\n（MissionMachine、TaskPlanner）" as MN
+participant "TargetMemory" as TM
+participant "Nav2Navigator" as NAV
+participant "Nav2＋collision_monitor" as NAV2
+participant "TargetApproach" as TA
+participant "SafetyGate" as SG
+participant "RosIO" as IO
+participant "ArmSkills" as ARM
+participant "機器人\n模擬：UnityBridgeNode\n實車：base_controller、arm_controller" as BOT
+
+loop 持續（≥ 5 Hz）
+  TLN -> MN : /team/target_points（map）
+  MN -> TM : update(label, points, stamp_s, ignore_near)\n（夾著時 ignore_near＝held_target_position()：爪上目標不建成新目標）
+end
+MN -> TM : targets(SEEN)、targets(DELIVERED)
+MN -> MN : TaskPlanner.choose() → GRASP_TARGET\n（離車最近的 SEEN 目標：target_id、目標前停靠點；\n記成到不了的位置附近的目標不列入）
+MN -> NAV : path_length(停靠點)
+alt 規劃不到
+  MN -> NAV : path_length(繞目標每 10° 的停靠點，由近到遠)，取第一個規劃得到的
+  opt 全部規劃不到
+    MN -> MN : 目標位置記成到不了（不算失敗），重新 choose()
+  end
+end
+MN -> NAV : go_to(停靠點)
+NAV -> NAV2 : NavigateToPose
+NAV2 -> BOT : /base_controller/cmd_vel
+NAV --> MN : status() = SUCCEEDED → ARRIVED_TARGET
+loop APPROACH_TARGET（10 Hz）
+  MN -> IO : observe()
+  MN -> TA : step(obs)
+  TA --> MN : (Command, RUNNING)
+  MN -> SG : filter(cmd, obs)
+  MN -> IO : send(cmd)
+  IO -> BOT : /base_controller/cmd_vel
+end
+alt 目標置中且距離 ≤ grasp_distance_m（目標被夾爪擋住之前）
+  loop 盲走（10 Hz，不看偵測）
+    MN -> TA : step(obs)
+    TA --> MN : (直走 Command, RUNNING)
+    MN -> SG : filter(cmd, obs)
+    MN -> IO : send(cmd)
+  end
+  TA --> MN : 走完 blind_forward_m → SUCCEEDED → ALIGNED
+else 對位時超過 lost_timeout_s 看不到或沒有距離，或盲走逾時
+  TA --> MN : FAILED → TARGET_LOST → RECOVERY\n（位置暫時跳過：還有別的目標時先不選，60 s 後或沒別的可選就重新允許）
+end
+MN -> ARM : grasp()
+ARM -> BOT : PRE_GRASP → GRASP → 夾合（經 ArmLimits 夾限）
+BOT --> ARM : /joint_states
+alt 夾爪停在「有夾到東西」的角度
+  ARM -> BOT : CARRY（抬起）
+  ARM --> MN : True → GRASP_OK
+  MN -> TM : mark(target_id, TAKEN)
+else 夾爪幾乎全合
+  ARM --> MN : False → GRASP_FAILED → RECOVERY（重試上限 2 次）
+end
+MN -> MN : TaskPlanner.choose() → DELIVER_TARGET
+MN -> NAV : go_to(放置點；deliver_staging_m > 0 時改為集合點：home 往車那一側 deliver_staging_m、車頭朝 home)
+loop 搬運途中
+  MN -> ARM : holding()
+  opt 目標掉落
+    MN -> NAV : cancel() → TARGET_DROPPED → RECOVERY
+  end
+  opt held_target_position()（車位姿往前 held_target_offset_m）離 home ≤ release_radius_m
+    MN -> NAV : cancel() → ARRIVED_HOME_WITH_TARGET（不等 Nav2 到 home 的位置與朝向）
+  end
+end
+alt 目標是集合點
+  NAV --> MN : SUCCEEDED
+  loop 盲走（不經 Nav2：home 旁已放下的目標會讓 Nav2 規劃不到 home）
+    MN -> IO : send(轉向 home，再以 deliver_blind_mps 直走；雷射前方 ≤ deliver_blind_stop_m 時不前進)
+  end
+  MN --> MN : 對正後 held_target_position() 到 home（≤ 0.05 m 或已走過最近點）、或走超過 deliver_staging_m＋0.2 m\n→ ARRIVED_HOME_WITH_TARGET；逾時 → NAV_FAILED（走集合點時不用 release_radius_m 提早放）
+else 目標是放置點
+  NAV --> MN : SUCCEEDED → ARRIVED_HOME_WITH_TARGET
+end
+MN -> ARM : release()
+ARM -> BOT : 放低到 RELEASE 高度（夾爪維持夾罐角度）→ RELEASE（張開）→ HOME
+MN -> IO : send(後退)
+MN -> TM : mark(target_id, DELIVERED)
+MN --> MN : RELEASED → SELECT_TASK
+note over TM
+  已送回的目標標成 DELIVERED：不再被選為目標，
+  深度層看到它們就標成障礙，車子進起始區時會避開（D50）。
+  放置點在起始區內輪替（configs/waypoints_*.yaml）。
+end note
+note over TA
+  最後一段目標會被夾爪擋住（Unity 實測：框下緣到影像 y≈380/480 時看不到），
+  所以對位在擋住前完成，剩下 blind_forward_m 直走、不看偵測（TargetApproach 負責）。
+  模擬的熊貓偵測同時接受 purple_panda_figure 與 black_bear（遠處熊貓常被認成黑熊）。
+  模擬任務一（sim_task1，target_count＝1）：送回一隻熊貓後
+  TaskPlanner 只剩 RETURN_HOME → ARRIVED_HOME → DONE。
+  實體任務一（field_task1，target_count＝5）：RELEASED 後回到這張圖的開頭抓下一罐；
+  對手車可能先拿走罐子，消失的目標標成 GONE。
+  TargetLocalizerNode 用對齊深度定位；模擬的深度由 S16 在 Unity 加上。
+  模擬也能用 field_task1 演練（S17：5 個鋁罐模型與一台對手車）。
+end note
+@enduml

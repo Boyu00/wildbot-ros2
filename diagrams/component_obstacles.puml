@@ -1,0 +1,40 @@
+@startuml component_obstacles
+' 元件圖｜負責：B（改動前告知受影響的組員）｜程式：common/、ros2/wildbot_team_ros/
+' 元件名稱＝類別或節點名稱（與類別圖 class_*.puml 一致）；介面型別與 frame 見 component_architecture.puml 的圖例
+title 元件圖｜障礙處理：深度點雲與地圖加寬怎麼進 Nav2（建圖與任務共用）
+skinparam defaultFontSize 11
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam ArrowColor #455A64
+skinparam nodesep 45
+skinparam ranksep 65
+skinparam package {
+  BackgroundColor #FAFAFA
+  BorderColor #78909C
+}
+skinparam component {
+  BackgroundColor<<robot>> #E3F2FD
+  BackgroundColor<<official>> #F1F8E9
+}
+hide stereotype
+left to right direction
+component "機器人：感測\n（UnityBridgeNode 或實車上游，同名 topic）" as SENSE <<robot>>
+component "depth_image_proc\npoint_cloud_xyz（深度圖→點雲）" as D2P <<official>>
+component "SelfFilterNode（B）\n深度點雲去掉自己的爪子" as SFN
+component "DepthMemoryNode（B）\n深度障礙看到多次就記住" as DMN
+component "地圖來源\n建圖：slam_toolbox；任務：map_server" as MAPSRC <<official>>
+component "ObstaclePaddingNode（B）\n孤立小障礙向外加寬，另發布外圍的高成本膨脹帶" as OPN
+component "Nav2＋collision_monitor\n（Regulated Pure Pursuit、costmap 含深度障礙層；實車備援規劃器 GridNavfnPlanner）" as NAV2 <<official>>
+component "explore_lite（建圖）" as EXPL <<official>>
+
+SENSE --> D2P : 對齊深度、camera_info
+D2P --> SFN : /team/depth_cloud_raw
+SFN --> NAV2 : /team/depth_cloud
+SFN --> DMN : /team/depth_cloud
+MAPSRC --> DMN : /map（建圖）
+MAPSRC --> OPN : /map（建圖）\n/team/nav_map（任務，D17）
+DMN --> NAV2 : /team/depth_memory（全域）\n/team/depth_memory_grid（局部 costmap 的取代式層，map 座標，D44）
+OPN --> NAV2 : /team/padded_map\n/team/obstacle_halo（實車全域 costmap 的高成本膨脹帶，不含牆，D39）
+NAV2 --> OPN : /global_costmap/costmap\n（膨脹帶的來源：lethal 格，D39）
+OPN --> EXPL : /team/padded_map（探索邊界用）
+@enduml

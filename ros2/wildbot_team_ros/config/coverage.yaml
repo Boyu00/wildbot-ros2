@@ -1,0 +1,30 @@
+# 探索後巡邏（coverage_patrol_node；S02；負責：B）。都是初值，實測後調整。
+coverage_patrol_node:
+  ros__parameters:
+    base_frame: base_rotation_center
+    map_frame: map
+    view_radius_m: 1.0          # 相機視角內、這麼近而且沒被擋住才算「看過」（D23）
+    view_min_m: 0.3             # 比這近的深度看不到（同 depth_layer 的 obstacle_min_range）
+    driven_radius_m: 0.15       # 車壓過的地面也算看過
+    visited_radius_m: 0.3       # 走過位置這麼近的候選…
+    visited_weight: 0.5         # …分數乘上這個值，沒去過的地方優先
+    dwell_s: 2.0                # 到點轉向後停多久（深度記憶要看到 3 次、間隔 0.5 s）
+    camera_info_topic: /camera/depth/camera_info
+    escape_enabled: true        # S22：目標失敗且車沒動時直線倒退脫困（貼牆後自轉、倒車都會被擋下）
+    escape_max_count: 5         # 一次建圖最多倒幾次
+    min_gain_m2: 0.2            # 去一趟能多看到的面積小於此值就不去
+    candidate_spacing_m: 0.2    # 候選目標間距
+    max_cost: 40                # 全域 costmap 值超過此值的格子不當目標
+    min_face_cells: 4           # 還沒掃到的障礙物面，看得到這麼多格（每格 5 cm）就值得去
+    start_delay_s: 3.0          # 等 explore_lite 取消完自己的目標
+    goal_timeout_s: 60.0
+    max_goals: 30
+    perimeter: false             # 巡邏完沿四面牆繞一圈，近距離重掃牆面
+    wall_offset_m: 0.30         # 航點離牆（空地外框）的距離
+    perimeter_spacing_m: 0.7
+    avoid_radius_m: 0.5         # 放棄的目標、探索結束時車停的位置，這麼近內不選候選（D38）
+    arrive_radius_m: 0.3        # 車進到巡邏目標這個距離內就算到達（D37：原 0.2；實車第三趟車最近 0.231 m）
+    home_arrive_radius_m: 0.175  # 回起點的到達半徑，不要求朝向
+    max_stuck_retries: 5        # 車沒動就失敗時，同一目標重試次數
+    path_planner_id: NavFn      # 挑巡邏目標時問路徑長度用的規劃器（nav2_params.yaml 的 planner_plugins）
+    plan_miss_limit: 3          # 巡邏途中連續幾條 /plan 到不了目標就放棄（導航約每秒重新規劃一次）

@@ -1,0 +1,89 @@
+@startuml class_explore
+' 類別圖｜負責：B
+' 名稱必須與程式逐字一致；單位一律 SI（m、rad、s）。<<ref>>（灰色虛線框）＝完整定義在別張類別圖，這裡只畫關係
+title 類別圖｜探索目標代理與脫困
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #455A64
+skinparam packageStyle rectangle
+skinparam nodesep 25
+skinparam ranksep 70
+skinparam class {
+  BackgroundColor<<ref>> #ECEFF1
+  BorderColor<<ref>> #90A4AE
+  BorderStyle<<ref>> dashed
+}
+hide empty members
+hide <<ref>> circle
+set namespaceSeparator none
+left to right direction
+
+package "ros2/wildbot_team_ros（A 偵測與定位／B 導航／C 任務、介面與橋接）" {
+  class ExploreGoalProxyNode <<rclpy.Node>>
+}
+
+package "common.obstacles（B）" {
+  class GoalSnapper {
+    純 Python＋numpy：把探索目標挪到最近的可停靠格（全域 costmap 已知、可通行、離不可通行格 min_clearance_m）
+    min_clearance_m: float
+    max_radius_m: float
+    impassable: int
+    snap(costmap: Grid, x: float, y: float) : tuple[float, float] | None
+  }
+}
+
+package "common.escape（B）" {
+  class ReverseEscape {
+    純 Python＋numpy：貼牆動不了時直線倒退脫困（S22，預設開啟）
+    front_m: float
+    rear_m: float
+    half_width_m: float
+    speed_mps: float
+    max_m: float
+    min_m: float
+    tolerance_m: float
+    plan(points: ndarray) : float
+    start(distance_m: float, x: float, y: float, now_s: float, yaw: float, points: ndarray | None) : None
+    step(points: ndarray, x: float, y: float, now_s: float, yaw: float) : Command | None
+  }
+  class TrailRetreat {
+    純 Python＋numpy：夾在轉不開的地方時，沿開進來的軌跡倒退出去（S22）
+    front_m: float
+    rear_m: float
+    half_width_m: float
+    speed_mps: float
+    max_m: float
+    margin_m: float
+    end_reason: str
+    record(x: float, y: float, yaw: float) : None
+    path(x: float, y: float, yaw: float) : ndarray
+    can_rotate(points: ndarray) : bool
+    plan(points: ndarray, x: float, y: float, yaw: float) : float
+    start(x: float, y: float, yaw: float, now_s: float) : None
+    step(points: ndarray, x: float, y: float, yaw: float, now_s: float) : Command | None
+  }
+  class TurnEscape {
+    純 Python＋numpy：轉不開時一段一段「先轉、再直走」離開，車框全程檢查（N01）
+    front_m: float
+    rear_m: float
+    half_width_m: float
+    speed_mps: float
+    turn_radps: float
+    max_m: float
+    margin_m: float
+    end_reason: str
+    can_rotate(points: ndarray) : bool
+    free_turn(points: ndarray, turn_rad: float) : float | None
+    plan(points: ndarray, trail: ndarray | None) : tuple[float, float] | None
+    start(turn_rad: float, drive_m: float, x: float, y: float, yaw: float, now_s: float) : None
+    step(points: ndarray, x: float, y: float, yaw: float, now_s: float) : Command | None
+  }
+}
+
+class Grid <<ref>>
+
+ExploreGoalProxyNode --> GoalSnapper
+ExploreGoalProxyNode --> TrailRetreat
+ExploreGoalProxyNode --> TurnEscape
+GoalSnapper ..> Grid
+@enduml

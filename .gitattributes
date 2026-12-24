@@ -1,0 +1,5 @@
+# 在容器內執行的檔案固定用 LF，Windows clone 後才不會壞
+*.sh text eol=lf
+*.bash text eol=lf
+*.patch text eol=lf
+Dockerfile text eol=lf

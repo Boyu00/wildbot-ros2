@@ -1,0 +1,32 @@
+# 車體幾何（mapping.launch.py 使用；S02；負責：B）
+#
+# 座標：base_link＝四輪中心，x 向前、y 向左，單位 m。
+# - body_*：車體外框。sim 從 2026-12-14 起和 real 相同（模擬預設手臂也是伸出姿勢）。
+# - rotation_center_*：車子轉向時繞的點。模擬的 Unity 已改成繞四輪中心轉
+#   （unity_patch/Assets/Scripts/Robot Control/StandaloneCarKeyboardControl.cs；改之前是繞根物件原點，
+#   偏 (+0.117, −0.296) m）。改後原地轉 20°，ICP 與 odom 反推的旋轉點約 (+0.06, −0.01)、(−0.01, −0.01) m，
+#   誤差約 ±0.06 m（docs/test_log.md，2026-12-10），所以模擬值填 0。
+# launch 會發布靜態 TF base_link → base_rotation_center，Nav2 以 base_rotation_center 為車的參考點，
+# footprint 由這裡換算後覆寫 nav2_params.yaml 的 footprint（數值只寫在這裡）。
+sim:
+  body_front_m: 0.3475     # 與 real 相同（含手臂夾爪 55 cm，2026-12-21）
+  chassis_front_m: 0.2025      # 說明見 real
+  gripper_half_width_m: 0.10
+  body_rear_m: 0.203
+  body_left_m: 0.173
+  body_right_m: 0.173
+  rotation_center_x_m: 0.0
+  rotation_center_y_m: 0.0
+# 實車用手臂伸出姿勢（建圖、用深度相機時的基本姿勢；docs/platform_notes.md「手臂伸出姿勢」）。
+# 尺量（E01）：車體 40.5×34.5 cm。含手臂夾爪總長 55 cm（組員 A 2026-12-21 實量；E01 原記 57.5 cm）。
+real:
+  body_front_m: 0.3475     # 55 − 40.5/2 cm
+  # 選夾取方向用（MissionNode approach_margin_m，M02）：車身前緣不含手臂 40.5/2 cm；夾爪半寬取 self_filter.yaml 的
+  # half_width_m（模擬量到爪子在左右 ±0.08 m，實車夾爪張開的寬度沒量過）。
+  chassis_front_m: 0.2025
+  gripper_half_width_m: 0.10
+  body_rear_m: 0.203
+  body_left_m: 0.173
+  body_right_m: 0.173
+  rotation_center_x_m: 0.0    # 假設＝四輪中心（組員 B，2026-12-11）；E01 目測偏 4–12 cm，順逆時針不同
+  rotation_center_y_m: 0.0    # 同上

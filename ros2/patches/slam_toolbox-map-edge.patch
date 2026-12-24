@@ -1,0 +1,16 @@
+diff --git a/lib/karto_sdk/include/karto_sdk/Karto.h b/lib/karto_sdk/include/karto_sdk/Karto.h
+index cfce65d..52ccc07 100644
+--- a/lib/karto_sdk/include/karto_sdk/Karto.h
++++ b/lib/karto_sdk/include/karto_sdk/Karto.h
+@@ -6108,8 +6108,9 @@ protected:
+     kt_double scale = 1.0 / resolution;
+     Size2<kt_double> size = boundingBox.GetSize();
+ 
+-    rWidth = static_cast<kt_int32s>(math::Round(size.GetWidth() * scale));
+-    rHeight = static_cast<kt_int32s>(math::Round(size.GetHeight() * scale));
++    // WildBot：座標等於邊界最大值的點會落在第 Round(size*scale) 格，格網要多一格（上游 PR #911）
++    rWidth = static_cast<kt_int32s>(math::Round(size.GetWidth() * scale)) + 1;
++    rHeight = static_cast<kt_int32s>(math::Round(size.GetHeight() * scale)) + 1;
+     rOffset = boundingBox.GetMinimum();
+   }
+ 

@@ -1,0 +1,111 @@
+# UnityBridgeNode 參數（只有 robot:=sim 使用；S01）
+#
+# 輪速標定（S01 驗收「直走 1 m 誤差 ≤ 5%、原地轉 360° 誤差 ≤ 10°」前要先做）：
+#   1. 暫時把 full_scale_linear_mps、full_scale_angular_radps 都設成 1.0，啟動節點。
+#   2. 送 linear.x = 0.3 的 /base_controller/cmd_vel（等於滿速的 30%），
+#      讀 /base_controller/odom 的 twist.twist.linear.x 穩定值 v，full_scale_linear_mps = v / 0.3。
+#   3. 送 angular.z = 0.3，讀 twist.twist.angular.z 穩定值 w，full_scale_angular_radps = w / 0.3
+#      （w 為負代表轉向相反，照樣填負值）。
+#   4. 用 Unity 真值驗收直走與原地轉，結果記入 docs/test_log.md（真值只做驗收，決策 D12）。
+# 0.0 代表尚未標定：節點照常發布感測資料，但不送輪速。
+# 目前的值：2026-12-09 在 Task1_Panda 用 odom 位姿斜率量測（直走 8 次 0.928–0.964、轉向 4 次 1.494–1.505）；
+# 1 m／360° 驗收見 docs/test_log.md。
+unity_bridge_node:
+  ros__parameters:
+    host: "0.0.0.0"            # WSL2／Docker 要讓 Windows 上的 Unity 連得到（E06 確認）
+    wheel_port: 9090
+    camera_port: 9091
+    lidar_port: 9092
+    arm_port: 9093
+
+    full_scale_linear_mps: 0.947
+    full_scale_angular_radps: 1.502
+
+    scan_rate_hz: 10.0         # 向 Unity 要掃描的上限頻率；驗收要求 /scan ≥ 5 Hz
+    scan_warmup_s: 1.0         # 每次 LiDAR 連上後丟掉這段時間的掃描（剛 Play 約 0.5 s 全是 inf）
+    camera_rate_hz: 5.0        # 向 Unity 要影像的上限頻率
+    request_timeout_s: 1.0     # 一次 LiDAR／相機請求等不到回覆就重送
+
+    # S18：照實車底盤控制器處理 cmd_vel。速度上限不寫在這裡，讀 configs/safety.yaml（D25 單一來源）。
+    safety_config_path: ""     # 空字串時用 repo 的 configs/safety.yaml
+    cmd_vel_timeout_s: 0.5     # 這段時間沒有新 cmd_vel 就送零速；與實車 base_controller 的 cmd_vel_timeout 相同（E01）
+    cmd_vel_check_rate_hz: 20.0
+    # S18：/scan 只保留與實車上游相同的角度範圍（ROS 慣例，0°＝車頭、逆時針為正）。
+    # 實車 /scan 是 0–360° 全周（E01），所以全部保留。實車每 0.8°（450 條）、0.05–20 m；
+    # Unity 只有 180 條射線（每 2°），角解析度不對齊，不重採樣（tasks.csv S18）。
+    scan_angle_min_deg: -180.0
+    scan_angle_max_deg: 180.0
+    # 距離雜訊標準差（m，與距離無關）。實車是 Oradar MS200（docs/01），官方規格（MS200k 頁）
+    # 0.03–2 m ±10 mm、2–12 m ±20 mm（https://www.orbbec.com/products/lidar/ms200/），把 ±10 mm 當 1σ；
+    # 沒有用實車 rosbag 校正（S18 決定不做，組員 C 2026-12-19）。
+    scan_range_noise_std_m: 0.01
+    scan_noise_seed: -1        # ≥ 0 時可重現
+
+    odom_frame: "odom"
+    base_frame: "base_link"
+    laser_frame: "lidar"       # 與實車 /scan 的 frame_id 相同（E01，docs/platform_notes.md）
+    laser_x_m: 0.035           # 雷射在四輪中心前方的距離＝實車尺量（Unity 端由 StudentLidarBridge 移到此處）
+                               # base_link 取四輪中心；假設 Unity base_link 的 +z 是車頭（URDF 匯入慣例）
+    laser_z_m: 0.30            # 雷射離地高度＝實車尺量（決策 D50）
+    publish_odom_tf: true      # sim_odom:=physics 時由本節點發布 odom→base_link（決策 D03）；commanded 時一律不發
+
+    # S15：模擬 IMU 與開迴路 odom（決策 D03）。sim_odom 由 bringup.launch.py 的同名參數覆寫。
+    sim_odom: "imu_heading"    # imu_heading（D18，預設）｜physics｜commanded（S15）
+    # Unity 根物件原點 → base_link（四輪中心），車體座標 x 前、y 左；imu_heading 用（D18）。
+    # 來源：Unity Console「wheel center in root-local coordinates = (-0.334, 0.009, -0.114)」（Unity x 右、z 前）。
+    unity_root_to_base_x_m: -0.114
+    unity_root_to_base_y_m: 0.334
+    imu_frame: "imu_link"      # 與 base_link 重合（Unity 端 IMU 軸向與車體相同）
+    # 雜訊與零偏（標準差）。CMP10A 規格頁沒有雜訊數字，先用一般 MEMS 的量級；
+    # 待確認：E07 實車靜置 60 s 量 /imu/data 的標準差與平均後改成實測值。
+    imu_gyro_noise_std_radps: 0.005   # 約 0.29°/s
+    imu_gyro_bias_std_radps: 0.002    # 約 0.11°/s，啟動時每軸抽一次
+    imu_accel_noise_std_mps2: 0.05
+    imu_accel_bias_std_mps2: 0.1
+    imu_seed: -1               # ≥ 0 時零偏與雜訊可重現
+    # S18：模擬里程雜訊開關（只支援 sim_odom:=imu_heading；D18、D21 的模擬例外）。開啟時航向改用
+    # 上面帶雜訊與零偏的 IMU，位移乘上 odom_noise_distance_scale。錄影前帶雜訊的導航測試用，預設關閉。
+    # 1.03（距離多 3%）沿用 S02 里程雜訊實驗（docs/test_log.md 2026-12-11）的假設值，不是實車量測（N01、N03）。
+    sim_odom_noise: false      # bringup.launch.py 的 sim_odom_noise 參數會覆寫這裡
+    odom_noise_distance_scale: 1.03
+    # commanded odom 的 twist 變異數（EKF 只用 vx、vy）；待確認：E07 對照實車上游 odom 的值
+    commanded_twist_linear_var: 0.01
+    commanded_twist_angular_var: 0.1
+
+    camera_frame: "camera_color_optical_frame"          # 待確認：E01
+    camera_topic: "/camera/color/image_raw/compressed"  # 待確認：E01 實車壓縮彩色影像 topic
+    camera_info_topic: "/camera/color/camera_info"      # 待確認：E01
+    camera_vertical_fov_deg: 45.5 # 實車深度 1280×800、fy 953.52（68×46°）；StudentCameraBridge 設成同值，影像 640×400
+    # base_link → camera_frame 靜態 TF（S16）。實車量測（E01，docs/platform_notes.md）：
+    # base_link 原點＝四個輪心中點投影到地面，鏡頭前方 10.25 cm、偏左 1.5–2.5 cm（取 2.0）、高 25.0 cm、
+    # 俯角 25.3°（深度影像擬合地板）。場景檔原本是 0.1235、0.0011、0.2926、16°，由 unity_patch 的
+    # StudentCameraBridge.cs 在 Play 時移到這裡（兩邊數值要一致，tests/test_sim_camera_pose.py）。
+    # 視角仍是場景的 75°（實車彩色內參回報全 0，未知）。
+    publish_camera_tf: true
+    camera_x_m: 0.1025
+    camera_y_m: 0.020
+    camera_z_m: 0.250
+    camera_pitch_deg: 25.3     # 正值＝往下俯；實車滾轉 -0.2°，視為 0
+
+    # 對齊深度（S16）：Unity 的深度相機與彩色相機同位置、同視角、同解析度，沿用 camera_frame 與內參。
+    depth_topic: "/camera/depth/image_raw"        # 待確認：E01 實車對齊深度的 topic
+    depth_info_topic: "/camera/depth/camera_info" # 待確認：E01
+    # 雜訊與範圍先用 Orbbec Gemini 2 規格：量測範圍 0.15–10 m、精度 ≤ 2% @ 2 m
+    # （https://www.orbbec.com/products/stereo-vision-camera/gemini-2/）；實車型號待 E01 確認。
+    # 雜訊標準差 = depth_noise_coeff_per_m × z²；2% @ 2 m＝0.04 m → 0.04 / 2² = 0.01（把規格精度當 1σ，偏保守）。
+    depth_min_m: 0.15
+    depth_max_m: 10.0
+    depth_noise_coeff_per_m: 0.01
+    depth_noise_seed: -1       # 負值＝每次不同；測試要重現時填固定值
+
+    arm_mapping_path: ""       # 空字串時用 repo 的 configs/arm_sim_mapping.yaml
+    arm_result_timeout_s: 8.0  # Unity 觀察 5 s 才回報（決策 D10），多留 3 s
+    arm_goal_tolerance_deg: 3.0          # arm_1、arm_2 的到位容許誤差
+    gripper_goal_tolerance_deg: -1.0     # 負值＝不檢查夾爪（夾到東西時到不了目標）；待確認：E01 對照實車 JTC
+    arm_init_on_connect: true            # Unity 手臂連上時送一次 arm_init_offsets_deg，取得初始 /joint_states
+    # Unity 偏移是絕對角度（axis1、axis2、gripper，度），送 0 會把手臂拉到全 0。
+    # 填收合姿勢，讓車一開始移動前手臂就不擋相機（匯入姿勢 31.25°、150° 會擋住深度相機中央）。
+    # 手臂角度同 configs/arm_poses_sim.yaml 的 HOME（S06），夾爪全合；依暫定換算表（arm＝Unity、
+    # 夾爪 Unity 0°＝全合）。換算表是 null 時不會送這個指令。
+    arm_init_offsets_deg: [120.0, 81.8, 43.4]
+    joint_states_rate_hz: 10.0

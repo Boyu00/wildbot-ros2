@@ -1,0 +1,14 @@
+# rosbag2 錄製的 QoS 覆寫（mapping.launch.py）。
+# /tf 的發布者有的是 TRANSIENT_LOCAL（base_controller）、有的是 VOLATILE（EKF、相機、slam）；
+# 錄影器若先發現 TRANSIENT_LOCAL 的發布者就會以它訂閱，之後的 VOLATILE 發布者會被判定 QoS 不相容，整份 bag 沒有 /tf
+# （實車 2026-12-15 run 6，/tf 筆數 0）。這裡把 /tf 固定成 VOLATILE。
+/tf:
+  history: keep_last
+  depth: 100
+  reliability: reliable
+  durability: volatile
+/tf_static:
+  history: keep_last
+  depth: 1
+  reliability: reliable
+  durability: transient_local

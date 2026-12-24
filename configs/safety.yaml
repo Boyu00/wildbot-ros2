@@ -1,0 +1,12 @@
+# 基本安全數值（決策 D14、D25）：SafetyGate 與 ArmLimits 由 MissionNode 讀這份檔建立。
+# 速度上限與手臂夾限的單一來源（決策 D25）；S18 的 UnityBridgeNode 速度夾限也讀這份。
+# 角度用度，鍵名加 _deg；程式內一律轉成 rad。
+
+max_v_mps: 0.546        # 控制器上限（上游 controllers.yaml，D14）
+max_w_radps: 3.983
+stop_distance_m: null   # 前方停車距離；預設關閉（D14），需要時再開
+
+arm_limits_deg:         # [下限, 上限]；三軸一起送（D14）
+  arm_1_joint: [30.0, 210.0]
+  arm_2_joint: [0.0, 240.0]
+  gripper_joint: [168.0, 240.0]

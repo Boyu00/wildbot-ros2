@@ -1,0 +1,33 @@
+# 模擬航點（S03；負責：B）。三項任務共用 maps/task2_3_bridge_door（D22），所以只有這一個檔。
+# 座標是 map 座標：x、y（m），yaw_deg（度）。與 Unity 世界座標的關係：x = Unity Z，y = -Unity X
+# （2026-12-11 以起點的雷射真值對照）。MissionNode 讀 home、bridge_end_a、bridge_end_b、door_front、
+# viewpoints；check_goals 只給 tools/s03_nav_check.py 補足 S03 驗收的目標數。
+# home 是 Unity 按 Play 後車子的位置：各趟建圖 bag 起點都是 (1.501, 1.649, 180°)。重新建圖後要更新。
+home: {x: 1.50, y: 1.65, yaw_deg: 180.0}
+# 送回熊貓的停車點（S13，2026-12-14 Unity 實跑）：藍色起點區 parking_blue 中心 (1.65, 1.65)、約 0.6 m 見方；
+# RELEASE 姿態把熊貓放在 base_link 前方約 0.41 m（從 home 朝 180° 放下的實測），所以停在 x=1.24、車頭朝 +x。
+# y 取 1.54 而非 1.65：(1.24, 1.65) 離 y≈1.85 的障礙只有 0.20 m，Nav2 規劃失敗（2026-12-14 實跑）；
+# 1.55 離最近障礙 0.298 m，低於 test_waypoints 的 0.30 m，改 1.54（0.308 m，組員 B 審查）。1.55 在 Unity 實跑成功，1.54 未實跑。
+deliver: {x: 1.24, y: 1.54, yaw_deg: 0.0}
+# 橋沿 y 軸、中心約 x=0.45，規劃地圖上占 y -1.0～1.05。兩點是橋的兩端，不分入口出口（yaw 都是 a→b）；選過橋任務時以
+# 當下位姿近的一端當入口、另一端當出口（BridgeCrossing.nearest_ends）。S04 實跑後微調。
+bridge_end_a: {x: 0.45, y: 1.50, yaw_deg: -90.0}
+bridge_end_b: {x: 0.45, y: -1.50, yaw_deg: -90.0}
+# 門（Racing2026.prefab 的 door_slab_v14_1）在 x=-2.15、y=0.30。門把右端的球（要壓的地方）在 map (-2.08, -0.02)
+# （S09 2026-12-15 Unity：車上深度量球位置＋AMCL）。DoorOpening 只能轉向對門把，車頭不正對門會壓不下去，
+# 所以門前點取「車頭 180° 時球在正前方」：y 與球相同，x 離球約 0.47 m（對位後前進到 0.32 m 的空間）。
+door_front: {x: -1.60, y: -0.02, yaw_deg: 180.0}
+# 熊貓平台視點（Racing2026.prefab 的 bearPlatform_*，與 Task1_Panda 的熊貓同位置）：
+#   orange (1.45, -0.80)、blue (1.45, 0.80)、gray (-0.15, 0.00)、green (0.10, -0.26，在橋上)、
+#   pink (-1.37, -1.57)、purple (-1.66, 1.65)
+# 在視點要先把手臂收到 HOME（configs/arm_poses_sim.yaml，S06），Unity 匯入姿勢會擋住相機中央。
+# 綠熊貓在橋面，從橋兩端與灰色視點都認不出，沒有排視點（任務一夾任一隻即可）。
+viewpoints:
+  - {x: 1.35, y: 0.00, yaw_deg: 90.0}     # blue
+  - {x: 1.25, y: -0.15, yaw_deg: -75.0}   # orange（原 (1.35, 0, -90) 看得到但偵測不穩，2026-12-11 Task1_Panda 實拍改）
+  - {x: -0.60, y: 1.60, yaw_deg: 180.0}   # purple
+  - {x: -0.85, y: 0.00, yaw_deg: 0.0}     # gray、green
+  - {x: -0.40, y: -1.60, yaw_deg: 180.0}  # pink
+
+check_goals:
+  - {x: -1.65, y: 0.60, yaw_deg: -90.0}

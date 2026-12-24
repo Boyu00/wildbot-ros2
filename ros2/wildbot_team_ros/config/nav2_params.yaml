@@ -1,0 +1,460 @@
+# Nav2 參數（mapping.launch.py、bringup.launch.py 共用；決策 D04、D05；負責：B）
+#
+# 以 nav2_bringup 1.3.14（Jazzy apt）附的 params/nav2_params.yaml 為底，標「改」的是本組改過的值。
+# - 控制器用 Regulated Pure Pursuit；collision_monitor 是最後一層（D04）。
+# - enable_stamped_cmd_vel: true 設在所有會發布或接收速度的節點：WildBot 底盤收 TwistStamped（D04）。
+# - 最後輸出：controller／behavior → cmd_vel_nav → velocity_smoother → cmd_vel_smoothed
+#   → collision_monitor → /base_controller/cmd_vel。
+# - 車的參考點是 base_rotation_center，不是 base_link：車子轉向時繞這個點轉（位置與車體外框見
+#   config/robot_geometry.yaml）。mapping.launch.py 發布 base_link → base_rotation_center 靜態 TF，
+#   並把車體外框換算到這個座標，覆寫下面的 footprint；所以這裡的 footprint 只是佔位字串，不要手填數值。
+#   直接用本檔、沒經過 launch 換算時，Nav2 會報 footprint 無效並退回圓形，不能這樣跑。
+# - 速度：不超過控制器上限（數值見 D14）。下面的速度是建圖用的初值，依實測調整。
+# - AMCL 段落由 S03 調整；mapping.launch.py 不啟動 AMCL。
+
+amcl:
+  ros__parameters:
+    alpha1: 0.2
+    alpha2: 0.2
+    alpha3: 0.2
+    alpha4: 0.2
+    alpha5: 0.2
+    base_frame_id: "base_link"       # 改
+    beam_skip_distance: 0.5
+    beam_skip_error_threshold: 0.9
+    beam_skip_threshold: 0.3
+    do_beamskip: false
+    global_frame_id: "map"
+    lambda_short: 0.1
+    laser_likelihood_max_dist: 2.0
+    laser_max_range: 10.0            # 改：Unity LiDAR 最遠 10 m
+    laser_min_range: -1.0
+    laser_model_type: "likelihood_field"
+    max_beams: 60
+    max_particles: 2000
+    min_particles: 500
+    odom_frame_id: "odom"
+    pf_err: 0.05
+    pf_z: 0.99
+    recovery_alpha_fast: 0.0
+    recovery_alpha_slow: 0.0
+    resample_interval: 1
+    robot_model_type: "nav2_amcl::DifferentialMotionModel"
+    save_pose_rate: 0.5
+    sigma_hit: 0.2
+    tf_broadcast: true
+    transform_tolerance: 1.0
+    update_min_a: 0.1                # 改（預設 0.2）：到點前定位更新太疏（S03）
+    update_min_d: 0.1                # 改（預設 0.25）
+    z_hit: 0.5
+    z_max: 0.05
+    z_rand: 0.5
+    z_short: 0.05
+    scan_topic: /scan                # 改：絕對名稱
+
+bt_navigator:
+  ros__parameters:
+    global_frame: map
+    robot_base_frame: base_rotation_center   # 改：見檔頭
+    odom_topic: /base_controller/odom  # 改：與實車同名（D10）
+    bt_loop_duration: 10
+    default_server_timeout: 1000     # 改（預設 20 ms）：Docker 時鐘會跳，逾時後行為樹宣告失敗、控制器卻晚一步接到路徑繼續開（S03，2026-12-11）
+    wait_for_service_timeout: 1000
+    action_server_result_timeout: 900.0
+    default_nav_to_pose_bt_xml: "由 mapping.launch.py 覆寫"   # config/navigate_with_planner_fallback.xml（D20）
+    navigators: ["navigate_to_pose", "navigate_through_poses"]
+    navigate_to_pose:
+      plugin: "nav2_bt_navigator::NavigateToPoseNavigator"
+    navigate_through_poses:
+      plugin: "nav2_bt_navigator::NavigateThroughPosesNavigator"
+    error_code_names:
+      - compute_path_error_code
+      - follow_path_error_code
+
+controller_server:
+  ros__parameters:
+    enable_stamped_cmd_vel: true     # 改（D04）
+    odom_topic: /base_controller/odom  # 改
+    controller_frequency: 20.0
+    costmap_update_timeout: 0.30
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.5
+    min_theta_velocity_threshold: 0.001
+    failure_tolerance: 0.3
+    progress_checker_plugins: ["progress_checker"]
+    goal_checker_plugins: ["general_goal_checker", "explore_goal_checker", "bridge_goal_checker", "home_goal_checker"]
+    controller_plugins: ["FollowPath"]
+    use_realtime_priority: false
+
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      required_movement_radius: 0.5
+      movement_time_allowance: 10.0
+    general_goal_checker:
+      stateful: True
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.15        # 改（預設 0.25）：S03 驗收位置 ≤ 0.15 m
+      yaw_goal_tolerance: 0.26       # 改（預設 0.25）：S03 驗收角度 ≤ 15°（0.26 rad）
+    # 探索目標專用（D34）：只看位置，yaw 容差放到 π 以上（SimpleGoalChecker 的角差最大 π），不為朝向原地轉；
+    # navigate_real_explore.xml 的 FollowPath 指定用它
+    explore_goal_checker:
+      stateful: True
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.20        # D34 原為 0.15；實車第三趟車最近 0.175 m 仍差 2.5 cm（D37）
+      yaw_goal_tolerance: 3.15
+    # 橋入口專用（2026-12-21 組員 A 決定）：護欄間距 60 cm、車寬 34.5 cm，每邊只剩 12.75 cm；
+    # general 的 0.15 m 讓車停在偏西 12 cm 上坡貼到護欄。剩下的偏差由 BridgeCrossing 的入口橫向修正處理
+    bridge_goal_checker:
+      stateful: True
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.05
+      yaw_goal_tolerance: 0.26
+    # 實車回起始區（2026-12-21 組員 A 決定）：只看位置（yaw 同 explore），位置從 0.20 收到 0.08。
+    # 0.20 時 AMCL 以為 19.5 cm 就判到達，實際離起點約 28 cm（起點墊子讓開迴路 odom 多算）。
+    # 到達後 MissionRunner 還會原地更新定位再核對（home_check_radius_m，mission_field.yaml）
+    home_goal_checker:
+      stateful: True
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.08
+      yaw_goal_tolerance: 3.15
+    # 改：MPPI 換成 Regulated Pure Pursuit（D04）。參數名稱已對照安裝版本的程式庫。
+    FollowPath:
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      desired_linear_vel: 0.25
+      lookahead_dist: 0.4
+      min_lookahead_dist: 0.25
+      max_lookahead_dist: 0.8
+      lookahead_time: 1.5
+      rotate_to_heading_angular_vel: 1.0
+      transform_tolerance: 0.1
+      use_velocity_scaled_lookahead_dist: true
+      min_approach_linear_velocity: 0.05
+      approach_velocity_scaling_dist: 0.5
+      use_collision_detection: true
+      max_allowed_time_to_collision_up_to_carrot: 0.5   # 改（預設 1.0）：原地轉時只往前投影約 0.5 s（0.4 rad/s 約 11°），橋入口附近少被誤擋（N02 第一次 3 次原地轉被擋）
+      use_regulated_linear_velocity_scaling: true
+      use_fixed_curvature_lookahead: false
+      curvature_lookahead_dist: 0.5
+      use_cost_regulated_linear_velocity_scaling: true   # 改：靠近障礙物時減速
+      regulated_linear_scaling_min_radius: 0.9
+      regulated_linear_scaling_min_speed: 0.1
+      use_rotate_to_heading: true
+      allow_reversing: false         # Unity 倒車時轉向與命令相反（StandaloneCarKeyboardControl.cs，S02 實測 52/52 反號），不讓 RPP 邊倒車邊轉
+      rotate_to_heading_min_angle: 0.785
+      max_angular_accel: 10.0          # 改（S22，原 3.2）：第一步就要越過轉向死區；實際加速度仍由 velocity_smoother 限制
+      max_robot_pose_search_dist: 10.0
+      interpolate_curvature_after_goal: false
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      update_frequency: 5.0
+      publish_frequency: 2.0
+      global_frame: odom
+      robot_base_frame: base_rotation_center   # 改：見檔頭
+      rolling_window: true
+      width: 3
+      height: 3
+      resolution: 0.05
+      footprint: "由 mapping.launch.py 從 robot_geometry.yaml 換算"   # 改：見檔頭
+      footprint_padding: 0.0         # 外框由網格外框換算，已比實際外形大，不再加
+      plugins: ["obstacle_layer", "depth_layer", "inflation_layer"]   # 改：2D 雷射用 ObstacleLayer 就夠，不用 VoxelLayer；depth_layer 見 D17
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: scan
+        scan:
+          topic: /scan
+          max_obstacle_height: 2.0
+          clearing: True
+          marking: True
+          data_type: "LaserScan"
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+      depth_layer:                   # 新（D17，提議）：只有深度點雲一個來源，補雷射平面以下的低矮障礙；高度與距離待 S16／E01 實測
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: depth
+        depth:
+          topic: /team/depth_cloud
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.05  # 濾掉地面；待相機高度與俯仰實測
+          max_obstacle_height: 0.28  # 雷射平面（0.29 m）以上的由雷射負責
+          clearing: False                # 清除會讓越過角錐的視線擦掉已標到的低矮底部（D17）；代價：誤標不會自己消失
+          marking: True
+          obstacle_min_range: 0.3
+          obstacle_max_range: 2.0
+          raytrace_min_range: 0.0
+          raytrace_max_range: 2.5
+          expected_update_rate: 0.0
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 8.0     # 衰減快一點，路徑可較貼牆；角錐底部改由 D19 加寬處理（lethal／inscribed 不變）
+        inflation_radius: 0.28       # 改（預設 0.70）：launch 依 robot_geometry.yaml 覆寫成 ≥ 外接半徑（模擬 0.28、實車 0.42），見 _nav2_setup.inflation_radius；窄處（橋、門）能否通過待實測
+      always_send_full_costmap: True
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      update_frequency: 1.0
+      publish_frequency: 1.0
+      global_frame: map
+      robot_base_frame: base_rotation_center   # 改：見檔頭
+      footprint: "由 mapping.launch.py 從 robot_geometry.yaml 換算"   # 改：見檔頭
+      footprint_padding: 0.0         # 外框由網格外框換算，已比實際外形大，不再加
+      resolution: 0.05
+      track_unknown_space: true
+      initial_transform_timeout: 600.0   # 改（預設 60 s）：AMCL 收到初始位姿前沒有 map 座標，逾時會讓整個導航啟動中止（S03）
+      plugins: ["static_layer", "obstacle_layer", "depth_layer", "inflation_layer"]
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: scan
+        scan:
+          topic: /scan
+          max_obstacle_height: 2.0
+          clearing: True
+          marking: True
+          data_type: "LaserScan"
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: True
+        map_topic: /map              # mapping.launch.py 開啟加寬時改為 /team/padded_map（D19）
+      depth_layer:                   # 新（D17，提議）：只有深度點雲一個來源，補雷射平面以下的低矮障礙；高度與距離待 S16／E01 實測
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: depth depth_memory
+        depth:
+          topic: /team/depth_cloud
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.05  # 濾掉地面；待相機高度與俯仰實測
+          max_obstacle_height: 0.28  # 雷射平面（0.29 m）以上的由雷射負責
+          clearing: False                # 清除會讓越過角錐的視線擦掉已標到的低矮底部（D17）；代價：誤標不會自己消失
+          marking: True
+          obstacle_min_range: 0.3
+          obstacle_max_range: 2.0
+          raytrace_min_range: 0.0
+          raytrace_max_range: 2.5
+          expected_update_rate: 0.0
+        depth_memory:                # 看過多次的深度障礙（depth_memory_node）；costmap 重置後靠它標回來（D17）
+          topic: /team/depth_memory
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.05
+          max_obstacle_height: 0.28
+          clearing: False
+          marking: True
+          obstacle_min_range: 0.0
+          obstacle_max_range: 100.0  # 點雲原點是地圖原點，距離過濾已在節點做完
+          expected_update_rate: 0.0
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 8.0     # 衰減快一點，路徑可較貼牆；角錐底部改由 D19 加寬處理（lethal／inscribed 不變）
+        inflation_radius: 0.28       # 改，同 local_costmap
+      always_send_full_costmap: True
+
+map_saver:
+  ros__parameters:
+    save_map_timeout: 5.0
+    free_thresh_default: 0.25
+    occupied_thresh_default: 0.65
+    map_subscribe_transient_local: True
+
+planner_server:
+  ros__parameters:
+    expected_planner_frequency: 20.0
+    planner_plugins: ["GridBased", "NavFn"]   # NavFn 只當備援（D20）
+    costmap_update_timeout: 1.0
+    # 改：NavFn 換成 Smac State Lattice。NavFn 只替參考點規劃；參考點在車體外，車身在它左側 0.17–0.50 m，
+    # 必須用會檢查整個 footprint 的規劃器。參數名稱已對照安裝版本（nav2_smac_planner 1.3.x）的程式庫。
+    NavFn:                           # 不看目標朝向、把車當一個點；碰撞靠控制器檢查（D20）
+      plugin: "nav2_navfn_planner::NavfnPlanner"
+      tolerance: 0.5
+      allow_unknown: true
+      use_final_approach_orientation: true
+    GridBased:
+      plugin: "nav2_smac_planner::SmacPlannerLattice"
+      # 差速車的 lattice（前進＋原地轉，16 個方向，5 cm＝costmap 解析度）；路徑由 launch 覆寫為
+      # nav2_smac_planner 安裝目錄下的 sample_primitives/5cm_resolution/0.5m_turning_radius/diff/output.json
+      lattice_filepath: "由 mapping.launch.py 覆寫"
+      allow_unknown: true            # 建圖時要能規劃到未知區域的邊界
+      tolerance: 0.5
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
+      max_planning_time: 5.0
+      analytic_expansion_ratio: 3.5
+      analytic_expansion_max_length: 3.0
+      analytic_expansion_max_cost: 200.0
+      analytic_expansion_max_cost_override: false
+      reverse_penalty: 2.0
+      change_penalty: 0.05
+      non_straight_penalty: 1.05
+      cost_penalty: 2.0
+      rotation_penalty: 5.0
+      retrospective_penalty: 0.015
+      lookup_table_size: 20.0
+      cache_obstacle_heuristic: false
+      allow_reverse_expansion: false # 不規劃倒車（同 RPP 的 allow_reversing）
+      smooth_path: true
+      debug_visualizations: false
+
+smoother_server:
+  ros__parameters:
+    smoother_plugins: ["simple_smoother"]
+    simple_smoother:
+      plugin: "nav2_smoother::SimpleSmoother"
+      tolerance: 1.0e-10
+      max_its: 1000
+      do_refinement: True
+
+behavior_server:
+  ros__parameters:
+    enable_stamped_cmd_vel: true     # 改（D04）
+    local_costmap_topic: local_costmap/costmap_raw
+    global_costmap_topic: global_costmap/costmap_raw
+    local_footprint_topic: local_costmap/published_footprint
+    global_footprint_topic: global_costmap/published_footprint
+    cycle_frequency: 10.0
+    behavior_plugins: ["spin", "backup", "drive_on_heading", "assisted_teleop", "wait"]
+    spin:
+      plugin: "nav2_behaviors::Spin"
+    backup:
+      plugin: "nav2_behaviors::BackUp"
+    drive_on_heading:
+      plugin: "nav2_behaviors::DriveOnHeading"
+    wait:
+      plugin: "nav2_behaviors::Wait"
+    assisted_teleop:
+      plugin: "nav2_behaviors::AssistedTeleop"
+    local_frame: odom
+    global_frame: map
+    robot_base_frame: base_rotation_center   # 改：見檔頭
+    transform_tolerance: 0.1
+    simulate_ahead_time: 2.0
+    max_rotational_vel: 1.0
+    min_rotational_vel: 0.5          # 改（S22，原 0.4）：打滑一半仍高於死區 0.2
+    rotational_acc_lim: 3.2
+
+waypoint_follower:
+  ros__parameters:
+    loop_rate: 20
+    stop_on_failure: false
+    action_server_result_timeout: 900.0
+    waypoint_task_executor_plugin: "wait_at_waypoint"
+    wait_at_waypoint:
+      plugin: "nav2_waypoint_follower::WaitAtWaypoint"
+      enabled: True
+      waypoint_pause_duration: 200
+
+# 本組不使用 route_server 與 docking_server，但 navigation_launch.py 會啟動它們，保留預設值讓它們能正常啟動。
+route_server:
+  ros__parameters:
+    boundary_radius_to_achieve_node: 1.0
+    radius_to_achieve_node: 2.0
+    smooth_corners: true
+    operations: ["AdjustSpeedLimit", "ReroutingService", "CollisionMonitor"]
+    ReroutingService:
+      plugin: "nav2_route::ReroutingService"
+    AdjustSpeedLimit:
+      plugin: "nav2_route::AdjustSpeedLimit"
+    CollisionMonitor:
+      plugin: "nav2_route::CollisionMonitor"
+      max_collision_dist: 3.0
+    edge_cost_functions: ["DistanceScorer", "CostmapScorer"]
+    DistanceScorer:
+      plugin: "nav2_route::DistanceScorer"
+    CostmapScorer:
+      plugin: "nav2_route::CostmapScorer"
+
+velocity_smoother:
+  ros__parameters:
+    enable_stamped_cmd_vel: true     # 改（D04）
+    smoothing_frequency: 20.0
+    stamp_smoothed_velocity_with_smoothing_time: False
+    scale_velocities: False
+    feedback: "OPEN_LOOP"
+    max_velocity: [0.30, 0.0, 1.5]   # 改：低於控制器上限（D14）
+    min_velocity: [-0.30, 0.0, -1.5] # 改
+    max_accel: [1.0, 0.0, 3.2]       # 改（預設 2.5）
+    max_decel: [-1.0, 0.0, -3.2]     # 改（預設 -2.5）
+    odom_topic: /base_controller/odom  # 改（OPEN_LOOP 不使用）
+    odom_duration: 0.1
+    deadband_velocity: [0.0, 0.0, 0.0]
+    velocity_timeout: 1.0
+
+collision_monitor:
+  ros__parameters:
+    enable_stamped_cmd_vel: true     # 改（D04）
+    base_frame_id: "base_rotation_center"   # 改：見檔頭
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_smoothed"
+    cmd_vel_out_topic: "/base_controller/cmd_vel"   # 改：送到底盤（D04）
+    state_topic: "collision_monitor_state"
+    transform_tolerance: 0.2
+    source_timeout: 1.0
+    base_shift_correction: True
+    stop_pub_timeout: 2.0
+    polygons: ["FootprintApproach"]
+    FootprintApproach:
+      type: "polygon"
+      action_type: "approach"
+      footprint_topic: "/local_costmap/published_footprint"
+      time_before_collision: 1.2
+      simulation_time_step: 0.1
+      min_points: 6
+      visualize: False
+      enabled: True
+    observation_sources: ["scan"]
+    scan:
+      type: "scan"
+      topic: "/scan"                 # 改：絕對名稱
+      min_height: 0.15
+      max_height: 2.0
+      enabled: True
+
+docking_server:
+  ros__parameters:
+    enable_stamped_cmd_vel: true     # 改（D04）
+    controller_frequency: 50.0
+    initial_perception_timeout: 5.0
+    wait_charge_timeout: 5.0
+    dock_approach_timeout: 30.0
+    undock_linear_tolerance: 0.05
+    undock_angular_tolerance: 0.1
+    max_retries: 3
+    base_frame: "base_rotation_center"   # 改：見檔頭
+    fixed_frame: "odom"
+    dock_backwards: false
+    dock_prestaging_tolerance: 0.5
+    dock_plugins: ['simple_charging_dock']
+    simple_charging_dock:
+      plugin: 'opennav_docking::SimpleChargingDock'
+      docking_threshold: 0.05
+      staging_x_offset: -0.7
+      use_external_detection_pose: true
+      use_battery_status: false
+      use_stall_detection: false
+      external_detection_timeout: 1.0
+      external_detection_translation_x: -0.18
+      external_detection_translation_y: 0.0
+      external_detection_rotation_roll: -1.57
+      external_detection_rotation_pitch: -1.57
+      external_detection_rotation_yaw: 0.0
+      filter_coef: 0.1
+    controller:
+      k_phi: 3.0
+      k_delta: 2.0
+      v_linear_min: 0.15
+      v_linear_max: 0.15
+      use_collision_detection: true
+      costmap_topic: "local_costmap/costmap_raw"
+      footprint_topic: "local_costmap/published_footprint"
+      transform_tolerance: 0.1
+      projection_time: 5.0
+      simulation_step: 0.1
+      dock_collision_threshold: 0.3

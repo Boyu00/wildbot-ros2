@@ -1,0 +1,74 @@
+# S20 過橋擾動模擬（tools/sim_disturb.py）。
+# 擾動範圍是「假設值」，沒有實車量測；E01 量到延遲、死區、轉向比例後改成實測值。
+# 長度 m、時間 s；角度鍵名加 _deg。每一項是最大幅度：延遲取 [0, 最大]，其他取正負最大之間。
+
+geometry:
+  entry_to_bridge_m: 0.5        # 入口 y=±1.5、坡道端點 y=±1.0（landmarks.yaml 的 clearance_m 約 0.45）
+  bridge_length_m: 2.0          # D17
+  entry_to_exit_m: 3.0
+  # 2026-12-12 sim_task2 兩趟 bag 的 /scan：護欄內面在車側 +0.28、−0.37 m。實體橋 12/15 量（N03）。
+  deck_inner_width_m: 0.645
+  # 同一份 bag：護欄從入口前方約 0.95 m 起看得到，最遠約 1.5 m；車上坡道後看不到。
+  rail_start_m: 0.95
+  rail_end_m: 2.05
+  scan_max_range_m: 1.5
+
+trials: 2000
+seed: 1
+
+presets:
+  none: {}
+  mild:
+    entry_lateral_m: 0.05
+    entry_yaw_deg: 5.0
+    loc_lateral_m: 0.03
+    loc_yaw_deg: 2.0
+    pose_noise_m: 0.01
+    pose_noise_yaw_deg: 1.0
+    pose_delay_s: 0.1
+    cmd_delay_s: 0.1
+    jitter_s: 0.02
+    drop_prob: 0.02
+    v_scale_frac: 0.10
+    w_scale_frac: 0.20
+    yaw_drift_radps: 0.03
+    w_deadband_radps: 0.05
+    scan_noise_m: 0.005
+  harsh:
+    entry_lateral_m: 0.15       # S03 到點容許值
+    entry_yaw_deg: 15.0         # S03 到點容許值
+    loc_lateral_m: 0.10         # 2026-12-11 全域定位預試成功時 0.02–0.10 m、5–7°
+    loc_yaw_deg: 6.0
+    pose_noise_m: 0.02
+    pose_noise_yaw_deg: 2.0
+    pose_delay_s: 0.3
+    cmd_delay_s: 0.3
+    jitter_s: 0.05
+    drop_prob: 0.10
+    v_scale_frac: 0.25
+    w_scale_frac: 0.50          # 四輪 skid-steer 轉向打滑
+    yaw_drift_radps: 0.10
+    w_deadband_radps: 0.20      # 只在原地轉（v = 0）時作用
+    scan_noise_m: 0.015
+  # 實車量測值（塑膠地板；docs/platform_notes.md、docs/test_log.md 的 E01、E07、N01；多數只量 1–3 次）。
+  # 沒量到的項目不寫（＝0）。proxy 照正負號用（stack_extra.real.signed_slip）。
+  real:
+    v_scale_frac: -0.02         # E01 直行 0.2 m/s：前進 0.98／1.00、後退 1.02／0.99
+    w_scale_frac: 0.04          # E01 逆時針 0.05–1.0 rad/s 比例中位 1.04（比指令快）
+    yaw_drift_radps: 0.002      # E01 直行偏航 ≤ 0.002 rad/s
+    cmd_delay_s: 0.3            # E01 指令到 IMU 中位 0.31 s（含 IMU 取樣，是上限）
+    pose_delay_s: 0.1           # N01 /scan 延遲中位 99 ms（相機延遲沒量，沿用同值）
+
+# S21 整套堆疊的擾動（tools/unity_disturb_proxy.py）另外加的項目；Python 過橋模擬不讀。
+stack_extra:
+  none: {}
+  mild:
+    odom_scale_frac: 0.02
+    gyro_bias_radps: 0.005
+  harsh:
+    odom_scale_frac: 0.05
+    gyro_bias_radps: 0.02
+  real:
+    signed_slip: true
+    odom_scale_frac: 0.02       # E01 直行速度比例 0.98–1.02（外部尺量距離沒量）
+    gyro_scale_frac: 0.006      # E07 EKF 原地轉一圈：逆時針 +2.3°（365.2°）、順時針 -1.1°

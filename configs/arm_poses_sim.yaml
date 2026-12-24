@@ -1,0 +1,59 @@
+# 模擬手臂姿態（S06）。實車的姿態另寫在 configs/arm_poses_real.yaml（M01），兩份不共用數值。
+#
+# 角度是實車慣例的關節角（度），鍵名照 AGENTS.md II-1 加 _deg；ArmSkills（M05）載入後轉成 rad，
+# 經 ArmLimits 夾限（決策 D14）後三軸一起送 /arm_controller/follow_joint_trajectory，
+# unity_bridge_node 再用 configs/arm_sim_mapping.yaml 換成 Unity 的 axis1、axis2、gripper。
+# 換算表若改了，這裡的數值要依 docs/test_log.md 記下的 Unity 角度重新換算。
+#
+# 量測方法：tools/sim_arm_teach.py（在 unity_bridge_node 執行中、Unity Play 時使用）。
+# 值是 null 代表尚未在 Unity 實測，tests/test_arm_poses_sim.py 會明確失敗。
+#
+# 夾爪：gripper_open_deg、gripper_closed_deg 是夾爪全開與全合（沒夾東西）的角度，
+# 各姿態的 gripper_deg 從這兩個值選。2026-12-10 車上相機實測（docs/test_log.md）：Unity gripper 越大越張開，
+# 約 0° 指尖相碰（全合），48.7–68.7° 大致水平張開，130° 已往外下翻；Unity 沒有機械停點，全開取 60°。
+# 依暫定換算表（gripper real = Unity + 168）：全合 168°、全開 228°。
+gripper_open_deg: 228.0
+gripper_closed_deg: 168.0
+# ArmSkills.grasp()（M05）判斷沒夾到：夾合後實際角度離 gripper_closed_deg 在這範圍內就算空夾。
+# 模擬填 0＝不檢查有沒有夾到（組員 C 2026-12-14 決定）：Unity 熊貓撐不開夾爪，空夾 167.65–167.98°、
+# 夾住 168.20–168.52°，範圍重疊，任何正數都會誤判（組員 A 用 tools/s13_grasp_calib.py 量，PR #22 留言）。
+# 所以 grasp() 不會判空夾失敗、holding() 一直是 True；有沒有夾到改由錄影判定，模擬報告要註明。
+# 實車另在 configs/arm_poses_real.yaml（M01）實測決定。null 時 grasp() 會明確失敗並記錄原因。
+gripper_empty_margin_deg: 0.0
+# 2026-12-14 Unity Task1_Panda 實跑：不經 PRE_GRASP，HOME 直接到 GRASP，省一次 Unity 約 5 s 的手臂回報；途中沒碰倒熊貓
+use_pre_grasp: false
+
+# 2026-12-14 換算表 arm_1 零點改 29.3°，arm_1_deg 全部加 29.3（Unity 角度不變）；下面註解的到達角是舊換算的值。
+# 2026-12-10 Task1_Panda 實測（docs/test_log.md、docs/report/s06/）。HOME 的 arm_1 取 35° 而非 30°：送 30° 到達 29.46°，低於 D14 下限。
+# 熊貓夾取時用 gripper_closed_deg（168°），CARRY 存夾合值。
+poses:
+  HOME:            # 行走姿態＝實車手臂伸出姿勢（相機不被擋；2026-12-14 起）；INIT 與每項任務結束都回到這裡
+    arm_1_deg: 149.3
+    arm_2_deg: 81.8
+    gripper_deg: 211.4
+  PRE_GRASP:       # 夾爪在熊貓正上方、張開，TargetApproach 對位完成後先到這裡
+    arm_1_deg: 99.3
+    arm_2_deg: 140.0
+    gripper_deg: 228.0
+  GRASP:           # 從 PRE_GRASP 下降到夾取高度，夾爪仍張開；ArmSkills.grasp() 到位後再夾合
+    # 2026-12-14 實跑（526f054）舊換算 95° 夾得起來（80° 壓在熊貓頭上），S22 誤從 80 加成 109.3；95 + 29.3 = 124.3
+    arm_1_deg: 124.3
+    arm_2_deg: 140.0
+    gripper_deg: 228.0
+  CARRY:           # 夾著熊貓抬起，不擋相機與 LiDAR；夾爪保持夾合
+    arm_1_deg: 64.3
+    arm_2_deg: 70.0
+    gripper_deg: 168.0
+  RELEASE:         # 在起始區放低，夾爪全開後回 HOME
+    arm_1_deg: 109.3
+    arm_2_deg: 140.0
+    gripper_deg: 228.0
+  ABOVE_HANDLE:    # 夾爪在門把球端上方（Task2_3_BridgeDoor），準備往下壓。S09 改成舊換算 35°（原 40°）：40° 夾爪較低，車靠近時會先頂到球，
+                   # 35° 時車能再前進到夾爪在球正上方（2026-12-10 S09 C2，docs/test_log.md）；S22 換算表 arm_1 零點 +29.3 後為 64.3
+    arm_1_deg: 64.3
+    arm_2_deg: 145.0
+    gripper_deg: 168.0
+  PRESS_HANDLE:    # 壓下門把球端並保持（橫桿轉約 30°），DoorOpening 以 contact_mode 前推；實測到達 arm_1 69.4°（被門把頂住）
+    arm_1_deg: 101.3
+    arm_2_deg: 145.0
+    gripper_deg: 168.0

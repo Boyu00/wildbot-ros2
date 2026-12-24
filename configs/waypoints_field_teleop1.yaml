@@ -1,0 +1,9 @@
+# 實車航點：地圖 maps/field_1221_teleop1（12/21 組員 A teleop 建圖；_nav 已清 (1.61, 0.25) 孤立點，見
+# docs/data/2026-12-21_N01_teleop備援建圖/README.md）。來源：C-1221-run7-test 5575760 的同名檔。
+# 橋端由 waypoints_field.yaml（run6，橋北邊中心 組員 C 實量 x=1.04）換算：run6 牆格對齊 teleop1
+# （旋轉 −0.5°、平移 (0.040, 0.110) m，平均誤差 1.9 cm）；未在實車核對。
+# home：組員 C 12/21 19:40 用 task3.sh sethome（雷射對地圖）量的實際起點＝面向門右邊角落（teleop 建圖起點）。
+home: {x: -0.038, y: 0.049, yaw_deg: 0}
+bridge_end_a: {x: 1.082, y: 0.301, yaw_deg: 89.5}
+bridge_end_b: {x: 1.107, y: 3.251, yaw_deg: 89.5}
+door_front: {x: 2.615, y: 1.788, yaw_deg: -0.5}

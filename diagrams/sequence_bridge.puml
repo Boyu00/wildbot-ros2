@@ -1,0 +1,68 @@
+@startuml sequence_bridge
+' 過橋（模擬任務二與實車共用）｜負責：B｜程式：common/behaviors/bridge.py、ros2/wildbot_team_ros/mission_node.py
+title 時序圖：過橋（BridgeCrossing；模擬與實車共用同一套節點）
+skinparam defaultFontSize 11
+skinparam ArrowColor #455A64
+autonumber "<b>0."
+
+participant "MissionNode" as MN
+participant "Nav2Navigator" as NAV
+participant "Nav2＋collision_monitor" as NAV2
+participant "BridgeCrossing" as BC
+participant "SafetyGate" as SG
+participant "RosIO" as IO
+participant "AMCL" as LOC
+participant "機器人\n模擬：UnityBridgeNode\n實車：base_controller" as BOT
+
+MN -> BC : nearest_ends(目前位姿, 兩個橋端)
+note right of BC
+  選任務時（SELECT_TASK）由 TaskPlanner 呼叫；
+  兩端都能當入口，不固定方向。
+end note
+BC --> MN : (入口, 出口)：離目前位姿近的一端當入口，另一端當出口
+MN -> NAV : go_to(橋入口, precise=True)：bridge_goal_checker（xy 0.05 m）
+NAV -> NAV2 : NavigateToPose
+NAV2 -> BOT : /base_controller/cmd_vel
+NAV --> MN : status() = SUCCEEDED → ARRIVED_BRIDGE
+MN -> BC : reset(entry, exit)
+loop CROSS_BRIDGE（10 Hz）
+  MN -> IO : observe()
+  IO -> LOC : TF map→base_link（目前位姿）
+  MN -> BC : step(obs)
+  note right of BC
+    雷射看得到兩側護欄（上坡前）時，
+    用護欄定出橋的軸線與中線，
+    抵銷定位的航向偏差；看不到就沿用。
+    沒看到過護欄：用入口→出口方向。
+    對正前（實車）：定位位姿離入口→出口線
+    > entry_offset_tolerance_m 就先轉
+    entry_shift_angle_rad 倒車修回線上（最多
+    entry_shift_max_tries 次）。
+    先原地對正（角速度不低於
+    min_turn_radps），再以 cross_speed_mps
+    直行，以 heading_kp 朝中線修正。
+  end note
+  BC --> MN : (Command, RUNNING)
+  MN -> SG : filter(cmd, obs)
+  MN -> IO : send(cmd)
+  IO -> BOT : /base_controller/cmd_vel
+end
+alt 越過出口點，或出口前 0.5 m 內且前方距離 ≤ stop_front_m
+  BC --> MN : SUCCEEDED
+  MN -> NAV : set_initial_pose(橋出口)
+  NAV -> LOC : /initialpose（在橋出口重設 AMCL）
+  MN -> MN : BEHAVIOR_DONE → LOCALIZE → SELECT_TASK
+  opt mission_profile＝sim_task2 或 field_task2
+    MN -> MN : TaskPlanner 只剩 RETURN_HOME → 回起點 → ARRIVED_HOME → DONE
+  end
+else 航向誤差 > max_heading_error_rad 或逾時
+  BC --> MN : FAILED
+  MN -> IO : stop()
+  MN -> MN : BEHAVIOR_FAILED → RECOVERY
+end
+note over SG
+  SafetyGate 只做速度夾限與人工急停；
+  前方停車距離是可關閉的參數，坡道若讓 LiDAR
+  誤判成障礙物，依 S04／N04 實測調整或關閉。
+end note
+@enduml

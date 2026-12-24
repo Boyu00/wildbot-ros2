@@ -1,0 +1,32 @@
+# 地標自動標定（S19，決策 D26）。common/landmarks.py、keyframe_recorder_node、tools/find_landmarks.py 讀這份。
+bridge_min_length_m: 1.6        # D17：模擬橋長 2.00 m、寬 0.83 m；實體橋 12/15 量
+bridge_max_length_m: 2.4
+bridge_min_width_m: 0.5         # 兩側護欄的中心距
+bridge_max_width_m: 1.1
+rail_min_length_m: 0.6
+rail_max_thickness_m: 0.3
+rail_max_angle_deg: 10.0
+wall_dilate_m: 0.1              # 兩張地圖的差異扣掉雷射佔據格周圍這麼寬
+min_fill_ratio: 0.5             # 兩護欄之間被低矮障礙占滿的比例下限
+clearance_m: 0.45               # 入口、出口從橋端再往外退
+door_standoff_m: 0.6
+door_cluster_radius_m: 0.15
+wall_search_m: 0.3
+wall_min_length_m: 1.5       # 門把要貼在這麼長以上的牆邊；橋護欄約 1.1 m，不算牆
+door_min_hits: 3
+keyframe_step_m: 0.25
+keyframe_step_deg: 20.0
+# 模擬門把（金色桿加球端）的顏色範圍，Pillow HSV 0–255；2026-12-12 在 s19_run1 影格 17 量：
+# 門把 H 18–31、S 24–123、V 86–119；機器人 S 155–194、門板 S 6–15、草地 H 72–83。
+handle_color_hsv:
+  lower: [16, 30, 60]
+  upper: [36, 135, 150]
+  min_area_px: 40
+handle_min_height_m: 0.05       # 貼地（高度約 0）的橘色板子不是門把
+handle_min_depth_m: 0.15        # 同 target_localizer_node 的深度有效範圍
+handle_max_depth_m: 4.0
+handle_min_confidence: 0.25     # --handle yolo 用；同 detector_sim.yaml
+handle_label: "red_bar"
+# 橋面可走的備援（實車 2026-12-17 run2）：兩護欄之間深度沒標障礙，改看護欄兩端外側的坡道低矮障礙。
+deck_free_ramp_max_m: 0.8
+deck_free_min_cells: 3

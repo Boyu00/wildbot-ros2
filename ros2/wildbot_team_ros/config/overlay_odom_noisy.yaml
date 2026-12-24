@@ -1,0 +1,8 @@
+# 疊在 nav2_params.yaml 上：nav2_overlay:=overlay_odom_noisy.yaml（S22；負責：B）
+# 何時開：measure_gap 量到打滑或直走比例誤差 > 10%。數值是起始值，未經實測。
+amcl:
+  ros__parameters:
+    alpha1: 0.4
+    alpha2: 0.4
+    alpha3: 0.4
+    alpha4: 0.4

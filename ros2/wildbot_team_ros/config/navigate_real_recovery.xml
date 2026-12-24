@@ -1,0 +1,41 @@
+<!--
+  實車建圖用（D29）：和 navigate_with_planner_fallback.xml 相同的重規劃與 Lattice→NavFn 備援（D20），
+  但恢復行為不清 costmap、不用 Spin：
+  - 清 costmap 會把深度記的低矮障礙（橋底）一起清掉，標記要幾秒才回來（實車建圖 2026-12-15 run 5）；
+  - 在障礙貼近車身（< 旋轉外接半徑 0.41 m）時原地轉，前角會掃進雷射看不到的低處。
+  恢復只剩等待與倒退；規劃或控制失敗就讓探索換下一個目標。
+-->
+<!--
+  FollowPath 一定要指定 goal_checker_id：nav2_params.yaml 有兩個 goal checker（general_goal_checker、explore_goal_checker，D34），
+  沒指定時 controller_server 拒絕（"FollowPath called with goal_checker name '' ... which does not exist"），第六趟實車回起點因此失敗。
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RateController hz="1.0">
+          <Fallback name="PlannerFallback">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="NavFn" error_code_id="{compute_path_error_code}"/>
+          </Fallback>
+        </RateController>
+        <FollowPath path="{path}" controller_id="{selected_controller}" goal_checker_id="general_goal_checker" error_code_id="{follow_path_error_code}"/>
+      </PipelineSequence>
+      <Sequence>
+        <Fallback>
+          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+          <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+        </Fallback>
+        <ReactiveFallback name="RecoveryFallback">
+          <GoalUpdated/>
+          <RoundRobin name="RecoveryActions">
+            <Wait wait_duration="5.0"/>
+            <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_code_id}"/>
+          </RoundRobin>
+        </ReactiveFallback>
+      </Sequence>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

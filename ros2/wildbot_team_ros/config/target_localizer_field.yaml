@@ -1,0 +1,31 @@
+# TargetLocalizerNode 實車設定（V05，D07 depth 模式）。
+target_localizer_node:
+  ros__parameters:
+    mode: "depth"
+    depth_topic: "/camera/depth/image_raw"        # 車上有這個 topic（2026-12-13 查）；1280×800，沒有對齊彩色
+    camera_info_topic: "/camera/color/camera_info" # 車上有這個 topic（2026-12-13 查）
+    base_frame: "base_link"
+    map_frame: "map"
+    target_labels: ["coke_can"]                    # 任務一只抓罐子；門把由開門行為直接用 /team/detections
+    min_depth_m: 0.20             # 實測（2026-12-13，書本正對鏡頭）：20 cm 讀 0.200、30 cm 0.293、40 cm 0.395；15 cm 沒有深度
+    max_depth_m: 4.0
+    sync_slop_s: 0.1
+    tf_timeout_s: 0.1
+    ignore_within_m: 0.0          # 待 M02 量：夾著罐子時它離 base_link 多遠，取略大的值
+    # 框高 × 深度 ÷ fy 換算的實際高度。罐高 11.5 cm（實測）；下限 5 cm 讓倒罐（直徑約 6.6 cm）也能過，
+    # #24 決定只抓直立罐時可提高到約 9 cm。擋掉被認成罐子的紅色小方塊（約 4 cm）。
+    min_object_height_m: 0.05
+    max_object_height_m: 0.20
+    # 備案（2026-12-13）：車上彩色 camera_info 的內參全是 0、深度沒對齊彩色（#28）。
+    # 相機推測是 Orbbec Astra Stereo S U3（get_device_info 回 SV1301S_U3，規格都吻合）。
+    # 備用內參由官方彩色水平視角 71.5°（±3°）推算：fx = 640 ÷ tan(35.75°) ≈ 889 px，視角 ±3° 對應 842–940 px（約 ±6%）；
+    # 假設 1280×720 是 4:3 感光元件上下裁切（左右視角不變），fy 取同值。驗證：同法算深度 67.9° → 950，
+    # 驅動給的深度 fx 是 953.5。驅動之後若給了內參，會自動改用驅動的值。
+    fallback_fx: 889.0
+    fallback_fy: 889.0
+    fallback_cx: 640.0
+    fallback_cy: 360.0
+    # 軟體對齊：深度內參（驅動有給，fx ≈ 953.5）＋ TF camera_depth_optical_frame → camera_color_optical_frame
+    # （實測平移約 1 cm、旋轉 < 0.7°）。驅動的硬體對齊（depth_registration）打開後改成 ""。
+    depth_camera_info_topic: "/camera/depth/camera_info"
+    register_stride: 2

@@ -1,0 +1,105 @@
+@startuml class_obstacles
+' 類別圖｜負責：B
+' 名稱必須與程式逐字一致；單位一律 SI（m、rad、s）。<<ref>>（灰色虛線框）＝完整定義在別張類別圖，這裡只畫關係
+title 類別圖｜障礙處理：深度點雲、障礙記憶與地圖加寬
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #455A64
+skinparam packageStyle rectangle
+skinparam nodesep 25
+skinparam ranksep 70
+skinparam class {
+  BackgroundColor<<ref>> #ECEFF1
+  BorderColor<<ref>> #90A4AE
+  BorderStyle<<ref>> dashed
+}
+hide empty members
+hide <<ref>> circle
+set namespaceSeparator none
+left to right direction
+
+package "ros2/wildbot_team_ros（A 偵測與定位／B 導航／C 任務、介面與橋接）" {
+  class ObstaclePaddingNode <<rclpy.Node>>
+  class DepthMemoryNode <<rclpy.Node>>
+  class SelfFilterNode <<rclpy.Node>>
+  class GyroBiasNode <<rclpy.Node>>
+  class GyroBiasEstimator {
+    bias: tuple[float, float, float] | None
+    moving(t_s: float) : None
+    add(t_s: float, gyro_radps: tuple[float, float, float]) : None
+  }
+  class ScanResampleNode <<rclpy.Node>>
+}
+
+package "common.obstacles（B）" {
+  class ObstaclePadder {
+    純 Python＋numpy：把地圖上孤立的小障礙向外加寬（D19）
+    max_size_m: float
+    pad_m: float
+    pad(grid: Grid) : Grid
+    halo(grid: Grid, core_radius_m: float, radius_m: float, peak: int, scaling: float, min_cells: int, size_ref: Grid | None) : Grid
+    regrid(grid: Grid, like: Grid) : Grid
+  }
+  class DepthMemory {
+    純 Python＋numpy：記住深度看到足夠多次的格子（map 座標，D17）
+    resolution_m: float
+    min_hits: int
+    min_interval_s: float
+    min_move_m: float
+    min_turn_rad: float
+    clear_min_misses: int
+    clear_heights_m: tuple[float, ...]
+    clear_angle_rad: float
+    clear_margin_m: float
+    clear_min_beyond: int
+    clear_min_range_m: float
+    clear_max_range_m: float
+    clear_seen(origin_xyz: ndarray, points_xyz: ndarray, stamp_s: float) : int
+    add(points_xy: ndarray, stamp_s: float, pose: tuple[float, float, float] | None) : None
+    confirmed() : ndarray
+    merge(grid: Grid) : Grid
+    window(center_x_m: float, center_y_m: float, half_size_m: float) : Grid
+  }
+  class SelfFilter {
+    純 Python＋numpy：車體座標框內的深度點是自己的爪子，不當障礙（D27）
+    min_x_m: float
+    max_x_m: float
+    half_width_m: float
+    max_z_m: float
+    keep(points: ndarray) : ndarray
+  }
+  class FlyingPixelFilter {
+    純 Python＋numpy：深度圖在深度不連續處把前景與背景內插出的飛點（假障礙）濾掉（D41）
+    window: int（奇數）
+    abs_m: float
+    rel: float
+    keep(depth_m: ndarray) : ndarray
+  }
+  class RotationGate {
+    純 Python：車在轉（含剛停下 settle_s 內）時不收深度點雲（D47；深度時間戳延遲，轉動時投影會歪）
+    max_angular_radps: float（0＝停用）
+    settle_s: float
+    add(stamp_s: float, angular_radps: float) : None
+    has_data(stamp_s: float) : bool
+    ok(stamp_s: float) : bool
+  }
+}
+
+package "wildbot_navfn_grid（B，C++ 外掛）" {
+  class GridNavfnPlanner {
+    nav2_core::GlobalPlanner 外掛：NavFn 的成本場改成精確 8 方向 Dijkstra、路徑離散回溯（D40）
+    實車備援規劃器（planner id 仍為 NavFn）
+  }
+}
+
+class Grid <<ref>>
+
+ObstaclePaddingNode --> ObstaclePadder
+DepthMemoryNode --> DepthMemory
+SelfFilterNode --> SelfFilter
+SelfFilterNode --> FlyingPixelFilter
+SelfFilterNode --> RotationGate
+GyroBiasNode -right-> GyroBiasEstimator
+DepthMemory ..> Grid
+ObstaclePadder ..> Grid
+@enduml

@@ -1,0 +1,21 @@
+# explore_lite 參數（mapping.launch.py 使用；決策 D02；負責：B）
+#
+# explore_lite 在 Jazzy 沒有 apt 套件，從 m-explore-ros2 原始碼建置
+# （https://github.com/robo-friends/m-explore-ros2，2026-12-09 在 ros:jazzy 建置 commit 326cf8a 成功）。
+# 建置前要套用 ros2/patches/m-explore-centroid.patch（上游 issue #57：邊界中心往地圖原點偏）：
+#   在 m-explore-ros2 根目錄 git apply <本 repo>/ros2/patches/m-explore-centroid.patch
+# 以該 repo 的 explore/config/params.yaml 為底，標「改」的是本組改過的值；都是初值，S02 實測後調整。
+explore_node:
+  ros__parameters:
+    robot_base_frame: base_rotation_center   # 改：車的參考點＝旋轉中心（見 nav2_params.yaml 檔頭）
+    return_to_init: true           # launch 的 patrol:=true 時覆寫成 false，改由 coverage_patrol_node 巡邏完回起點
+    costmap_topic: /map            # 改：絕對名稱；直接用 slam_toolbox 的地圖找邊界
+    costmap_updates_topic: /map_updates
+    visualize: true                # 在 Foxglove 看邊界（explore/frontiers）
+    planner_frequency: 0.5         # 改（預設 0.15 Hz）：場地小，邊界變化快
+    progress_timeout: 30.0
+    potential_scale: 3.0
+    orientation_scale: 0.0
+    gain_scale: 1.0
+    transform_tolerance: 0.3
+    min_frontier_size: 0.3         # 改（預設 0.75 m）：場地小，角落的邊界也要去；太小會一直追雜訊，實測後調

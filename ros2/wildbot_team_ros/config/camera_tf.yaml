@@ -1,0 +1,14 @@
+# 實車相機（Orbbec Gemini，驅動 frame camera_link）的安裝位姿。bringup.launch.py robot:=real 發布
+# 靜態 TF base_link → camera_link；上游驅動沒有接這條（docs/platform_notes.md「TF」）。模擬不用
+# （unity_bridge_sim.yaml 的 camera_*_m 已是同一組值）。
+# 值來自 E01 實量（docs/platform_notes.md「尺寸」「手臂伸出姿勢」、docs/test_log.md 2026-12-13 深度擬合地板 3 次）：
+#   前 10.25 cm；鏡頭偏左 1.5–2.5 cm（取中間 2.0）；鏡頭離地 25.0 cm；俯角 25.3°；滾轉 −0.2° 視為 0。
+# 注意高度慣例：z 是「離地高度」，等於把 base_link 當成貼地。實車 base_link 其實離地 0.077 m（imu.yaml 用實際值），
+# 但深度障礙層的 min／max_obstacle_height（nav2_params.yaml）與 self_filter.yaml 都假設地板在 z＝0
+# （模擬 base_link 貼地）。這裡維持貼地慣例，量到的地板高度中位數 0.01 m（2026-12-15）。
+# 之後若改成實際 base_link 高度（z＝0.173），要同時把那些高度門檻平移 −0.077 m。
+mount:
+  x: 0.1025
+  y: 0.020
+  z: 0.250
+  pitch_deg: 25.3    # 正值＝往下俯（繞 y 軸）

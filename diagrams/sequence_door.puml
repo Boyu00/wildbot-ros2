@@ -1,0 +1,67 @@
+@startuml sequence_door
+' 開門（模擬任務三與實車共用）｜負責：C｜程式：common/behaviors/door.py、ros2/wildbot_team_ros/mission_node.py
+title 時序圖：壓下門把並推開門（DoorOpening；模擬與實車共用同一套節點）
+skinparam defaultFontSize 11
+skinparam ArrowColor #455A64
+autonumber "<b>0."
+
+participant "MissionNode" as MN
+participant "Nav2Navigator" as NAV
+participant "DetectorNode\n＋TargetLocalizerNode" as DET
+participant "DoorOpening" as DO
+participant "SafetyGate" as SG
+participant "RosIO" as IO
+participant "機器人\n模擬：UnityBridgeNode\n實車：base_controller、arm_controller" as BOT
+
+MN -> NAV : go_to(門前)
+NAV --> MN : SUCCEEDED → ARRIVED_DOOR
+MN -> DET : /team/detector_mode = door
+MN -> DO : reset()
+loop OPEN_DOOR（10 Hz），直到 SUCCEEDED 或 FAILED
+  MN -> IO : observe()
+  DET -> IO : /team/detections_3d（門把框與距離）
+  MN -> DO : step(obs)
+  DO --> MN : (Command, status)
+  MN -> SG : filter(cmd, obs)
+  MN -> IO : send(cmd)
+  IO -> BOT : /base_controller/cmd_vel
+  opt cmd.arm_pose 改變
+    IO -> BOT : 手臂軌跡（三個關節一起送）
+  end
+end
+note right of DO
+  DoorOpening 內部階段：
+  1 對位：門把框中心轉到 aim_x（球端在夾爪下方）
+  2 接近：門把深度距離落在
+    press_distance_m ± distance_tolerance_m，
+    太遠前進、太近後退（太近夾爪會撞球）
+  3 ABOVE_HANDLE，等 arm_settle_s
+  4 貼近：維持 ABOVE_HANDLE、contact_mode＝True 慢慢前進，
+    front_min_m 不再下降（夾爪碰到球）就後退一點；
+    最多靠近 creep_max_m（odom 被擋住會漂，不用它）
+  5 PRESS_HANDLE 壓下門把球端，等 arm_settle_s
+  6 保持壓住，contact_mode＝True，
+    以 push_speed_mps 前進 push_time_s
+    （實車 odom 被門擋住仍會增加，不用它量距離）
+    前推第 1–2 s 車幾乎沒前進＝門把沒壓下（門還鎖著）：
+    抬回 ABOVE_HANDLE、後退一點，從 4 貼近重來，最多重試 2 次，
+    還是推不動 → FAILED
+  7 收到 HOME 放開門把；後退 retreat_s 秒（0＝不後退，
+    車停在門口讓門維持開著；模擬用 0，實車預設 2 s）
+  8 再送一次 HOME，contact_mode＝False，等 arm_settle_s → SUCCEEDED
+  看不到門把超過 lost_timeout_s 或超過 timeout_s → FAILED
+  （手臂已放下時回 HOME）
+end note
+alt SUCCEEDED
+  MN -> DET : /team/detector_mode = targets
+  MN -> MN : BEHAVIOR_DONE → SELECT_TASK\n（sim_task3：沒有可選任務 → ALL_DONE）
+else FAILED
+  MN -> IO : stop()
+  MN -> MN : BEHAVIOR_FAILED → RECOVERY
+end
+note over SG
+  contact_mode＝True 時略過前方停車（若有開啟），
+  讓車可以推著門前進。手臂指令經 ArmLimits 夾限；
+  夾爪過熱時上游會強制打開，壓把就會失敗。
+end note
+@enduml

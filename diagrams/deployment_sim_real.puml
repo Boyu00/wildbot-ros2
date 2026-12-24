@@ -1,0 +1,66 @@
+@startuml deployment_sim_real
+' 部署圖｜負責：C｜來源：課程 README、sensor_test、Wildbot 操作手冊（助教簡報）、github.com/wildbot-ncku/wildbot_workspace（commit b13c4b9）、github.com/alianlbj23/yahaoom_CMP10A_IMU
+' 實車 topic 名稱以 E01 在實車 ros2 topic list 的結果為準（docs/platform_notes.md）
+title 部署圖：同一個 Docker 映像，模擬跑在組員筆電，實車跑在 WildBot
+skinparam defaultFontSize 11
+skinparam ArrowColor #455A64
+skinparam nodesep 50
+skinparam ranksep 60
+top to bottom direction
+skinparam node {
+  BackgroundColor #FAFAFA
+  BorderColor #78909C
+}
+
+node "組員筆電 — 模擬（Windows）" as LAPTOP {
+  node "Unity Editor 2023.1.22f1（需套用 unity_patch）" as UNITY {
+    component "Car_LocalTest 橋接腳本＋unity_patch\n（Unity 是客戶端，每 3 s 重連；\nS15–S17 加 IMU、深度相機、對手車與鋁罐）" as BRIDGES
+  }
+  node "WSL2／Docker：本組映像（ROS 2 Jazzy）" as SIMC {
+    component "UnityBridgeNode\n（robot:=sim）" as UB
+    component "wildbot_team_ros 其他節點\n＋ slam_toolbox、explore_lite、AMCL、Nav2\n（S15 演練時另加 robot_localization EKF）" as SIMSTACK
+  }
+}
+BRIDGES --> UB : 9090 輪速、9091 相機（S16 另含深度）、\n9092 LiDAR（S15 另含 IMU）、9093 手臂
+UB --> SIMSTACK : 與實車同名的 topic、action
+
+node "WildBot 迷你電腦（Docker，ROS 2 Jazzy；ROS_DOMAIN_ID 每組唯一）" as ROBOT {
+  node "上游容器（不修改）" as UPC {
+    component "kros_car：base_controller、arm_controller" as CTRL
+    component "lidar_pkg：/scan（MS200）" as LIDAR
+    component "Gemini 相機：彩色＋深度" as CAM
+    component "rosbridge_server（ws 9090）" as RB
+  }
+  node "本組映像（ros2/docker/Dockerfile；repo 在 workspaces/src/wildbot_team）" as OURS {
+    component "wit_ros2_imu＋robot_localization EKF\n（robot:=real）" as IMU
+    component "wildbot_team_ros 節點\n＋ slam_toolbox、explore_lite、AMCL、Nav2" as TEAM
+  }
+}
+CTRL -down-> IMU : /base_controller/odom
+IMU --> TEAM : odom→base_link
+LIDAR -down-> TEAM : /scan
+CAM -down-> TEAM : 壓縮彩色、對齊深度
+CTRL <-down- TEAM : cmd_vel（TwistStamped）\n手臂軌跡
+
+node "USB 裝置" as USBDEV {
+  component "/dev/usb_wheel、/dev/usb_robot_arm" as WHEEL
+  component "/dev/oradar（LiDAR）" as LIDARDEV
+  component "/dev/imu（CMP10A，9600 baud）" as IMUDEV
+}
+CTRL -up-> WHEEL
+LIDAR -up-> LIDARDEV
+IMU -up-> IMUDEV
+
+node "組員筆電 — 實車監看" as MONITOR {
+  component "VS Code Remote-SSH" as SSH
+  component "Foxglove" as FOX
+}
+SSH .down.> TEAM : 開發與啟動
+FOX .down.> RB : ws://<車上 IP>:9090
+
+node "訓練環境（GPU 或 Colab）" as TRAIN {
+  component "預標 → 人工修正 → Ultralytics 微調\n權重放雲端硬碟，不進 git" as YOLO
+}
+SIMSTACK <.down. YOLO : course_best.pt（熊貓，直接使用；門把用顏色偵測，D28）
+TEAM <.down. YOLO : coke_can 權重（V03）＋ course_best.pt（red_bar）
+@enduml

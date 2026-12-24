@@ -1,0 +1,86 @@
+@startuml class_coverage
+' 類別圖｜負責：B
+' 名稱必須與程式逐字一致；單位一律 SI（m、rad、s）。<<ref>>（灰色虛線框）＝完整定義在別張類別圖，這裡只畫關係
+title 類別圖｜探索後巡邏與搜尋：挑還沒看過的地方
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #455A64
+skinparam packageStyle rectangle
+skinparam nodesep 25
+skinparam ranksep 70
+skinparam class {
+  BackgroundColor<<ref>> #ECEFF1
+  BorderColor<<ref>> #90A4AE
+  BorderStyle<<ref>> dashed
+}
+hide empty members
+hide <<ref>> circle
+set namespaceSeparator none
+left to right direction
+
+package "ros2/wildbot_team_ros（A 偵測與定位／B 導航／C 任務、介面與橋接）" {
+  class CoveragePatrolNode <<rclpy.Node>>
+}
+
+package "common.coverage（B）" {
+  class Grid <<dataclass>> {
+    占據格網：-1 未知、0–100
+    data: ndarray
+    resolution_m: float
+    origin_x_m: float
+    origin_y_m: float
+  }
+  class CoveragePlanner {
+    純 Python＋numpy；挑「相機還沒近距離看過」的空地與朝向（S02、D23）
+    view_radius_m: float
+    min_gain_m2: float
+    candidate_spacing_m: float
+    max_cost: int
+    min_face_cells: int
+    fov_rad: float
+    view_min_m: float
+    driven_radius_m: float
+    visited_radius_m: float
+    visited_weight: float
+    avoid_radius_m: float
+    add_view(x_m: float, y_m: float, yaw_rad: float | None) : None
+    add_visit(x_m: float, y_m: float) : None
+    uncovered_m2(free_map: Grid) : float
+    candidates(free_map: Grid, cost_map: Grid, x_m: float, y_m: float) : list[tuple[float, Pose2D]]
+    skip(goal: Pose2D) : None
+    avoid(x_m: float, y_m: float) : None
+    perimeter_goals(free_map: Grid, cost_map: Grid, wall_offset_m: float, spacing_m: float, x_m: float, y_m: float) : list[Pose2D]
+    fail(goal: Pose2D, car_stuck: bool, max_retries: int) : bool
+  }
+  class PathRanking {
+    依規劃器回報的實際路徑長度挑目標；沒有路的剔除
+    goal : Pose2D | None
+    best: Pose2D | None
+    no_path: int
+    report(length_m: float | None) : None
+  }
+  class NoPathError {
+    RuntimeError：候選的路徑都到不了（不是「看完了」）
+  }
+  class CoverageSearch {
+    任務中的搜尋（S23）：下一個 SEARCH 目標，依規劃路徑長度挑
+    ready() : bool
+    update_maps(free_map: Grid, cost_map: Grid) : None
+    set_fov(fov_rad: float) : None
+    observe(car: Pose2D, camera: Pose2D | None) : None
+    next_goal(pose: Pose2D, path_length: Callable[[Pose2D], float | None]) : Pose2D | None
+    done(goal: Pose2D) : None
+    fail(goal: Pose2D, car_stuck: bool, max_retries: int) : bool
+  }
+}
+
+class TurnEscape <<ref>>
+
+CoverageSearch ..> NoPathError
+CoverageSearch o-- CoveragePlanner
+CoverageSearch ..> PathRanking
+CoveragePatrolNode --> CoveragePlanner
+CoveragePatrolNode --> PathRanking
+CoveragePlanner ..> Grid
+CoveragePatrolNode --> TurnEscape
+@enduml

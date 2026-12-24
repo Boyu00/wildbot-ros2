@@ -1,0 +1,68 @@
+@startuml class_mission_ros
+' 類別圖｜負責：C（MissionNode、RosIO、ArmSkills）、B（Nav2Navigator、CoverageFeed）
+' 名稱必須與程式逐字一致；單位一律 SI（m、rad、s）。<<ref>>（灰色虛線框）＝完整定義在別張類別圖，這裡只畫關係
+title 類別圖｜任務節點：把 ROS 2 接到 common/
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #455A64
+skinparam packageStyle rectangle
+skinparam nodesep 25
+skinparam ranksep 70
+skinparam class {
+  BackgroundColor<<ref>> #ECEFF1
+  BorderColor<<ref>> #90A4AE
+  BorderStyle<<ref>> dashed
+}
+hide empty members
+hide <<ref>> circle
+set namespaceSeparator none
+left to right direction
+
+package "ros2/wildbot_team_ros（A 偵測與定位／B 導航／C 任務、介面與橋接）" {
+  class MissionNode {
+    run() : int
+  }
+  class RosIO {
+    observe() : Observation
+    send(cmd: Command) : None
+    stop() : None
+    missing_sensors() : list[str]
+  }
+  class ArmSkills {
+    move_to(pose: str) : bool
+    grasp() : bool
+    release() : bool
+    holding() : bool
+  }
+  class Nav2Navigator {
+    go_to(goal: Pose2D, position_only: bool, precise: bool) : None
+    status() : BehaviorStatus
+    cancel() : None
+    set_initial_pose(pose: Pose2D) : None
+    path_length(goal: Pose2D) : float | None
+    clear_costmaps() : bool
+    wait_until_active() : None
+  }
+  class CoverageFeed {
+    把 /map、全域 costmap、camera_info 與 TF 餵給 CoverageSearch（S23）
+    update(camera_in_view: bool) : None
+  }
+}
+
+class MissionRunner <<ref>>
+class RobotIO <<ref>>
+class Navigator <<ref>>
+class ArmLimits <<ref>>
+class CoverageSearch <<ref>>
+
+CoverageFeed --> CoverageSearch
+RosIO ..|> RobotIO
+Nav2Navigator ..|> Navigator
+MissionNode --> MissionRunner
+MissionNode --> Nav2Navigator
+MissionNode --> RosIO
+MissionNode --> CoverageFeed
+MissionRunner ..> ArmSkills
+RosIO --> ArmSkills
+ArmSkills --> ArmLimits
+@enduml

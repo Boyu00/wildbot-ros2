@@ -1,0 +1,21 @@
+# DetectorNode 模擬設定（V04）。權重資料夾用環境變數 WILDBOT_WEIGHTS_DIR（或 weights_dir 參數）。
+detector_node:
+  ros__parameters:
+    image_topic: "/camera/color/image_raw/compressed"   # UnityBridgeNode 的 camera_topic
+    targets_weights: "course_best.pt"
+    targets_labels: ["purple_panda_figure", "black_bear"]
+    targets_sha256: "66d96497b4ec265abef1907a701f066919655ef36e1dcba6ef781ab8dc9291e4"   # weights/README.md
+    # 模擬門把是金色橫桿，course_best.pt 的 red_bar 認不到（S18 最高 0.006），door 模式改用顏色偵測（S09）。
+    # 類別仍叫 red_bar，DoorOpening 的 handle_label 與實車相同。門檻沿用 S09 在 Unity 量的值。ROI 排除左右 20 px 的門框直桿與
+    # 第 395 列以下（S22 前的 640×480 影像是車身；S22 後 640×400 看不到車身，HOME 的手臂也不是金色，2026-12-16 確認）。
+    door_detector: "color"
+    door_labels: ["red_bar"]
+    door_hsv_lower: [8, 50, 60]
+    door_hsv_upper: [30, 255, 255]
+    door_roi_xyxy: [20, 0, 620, 395]
+    door_min_area_px: 150
+    # 遠處熊貓常被認成 black_bear（Task1_Panda 沒有黑熊）：改名後同一隻熊貓只有一個類別，
+    # TargetMemory 才不會記成兩個目標。實車設定不要放這一行（空陣列在 YAML 裡無法判斷型別）。
+    label_aliases: ["black_bear:purple_panda_figure"]
+    min_confidence: 0.25        # 初值；V05 依測試集調整
+    initial_mode: "targets"

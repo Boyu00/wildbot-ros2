@@ -1,0 +1,21 @@
+# 深度點雲去掉自己的爪子（D27）。框是車體座標（原點 base_rotation_center），只對伸出的 HOME 姿勢有效。
+# 模擬固定點：前方 0.34–0.38 m、左右 ±0.08 m、高 0.08–0.12 m（2026-12-14 手動示範）。
+# 實車（第八趟 bag 307 張深度，2026-12-21）：夾爪在高度帶內的點 x 0.257–0.36 m（中位 0.273）、y −0.08～+0.03 m、
+#   z ≤ 0.102 m；原本 min_x 0.30 濾不到 x≈0.27 的那條，倒退時被 STVL 留在車前當成障礙
+#   （docs/data/2026-12-21_N01_第八趟D47上車/analysis/backup_phantom/）。min_x 降到 0.20 涵蓋兩者，框只多了車身內部。
+self_filter_node:
+  ros__parameters:
+    min_x_m: 0.20
+    max_x_m: 0.40
+    half_width_m: 0.10
+    max_z_m: 0.14
+    # 深度飛點濾除（D41）：每個像素看 flying_window×flying_window 鄰域的深度極差，超過 max(flying_abs_m, flying_rel×深度) 就不要；
+    # flying_window 0＝停用。stride＝每幾個像素取一個點（第四趟 bag 重放用 5×5、abs 0.10、rel 0.05、stride 2：幻影濾掉、真障礙群 100% 保留）。
+    flying_window: 5.0      # 以 double 宣告，所以寫浮點數（節點內轉整數）
+    flying_abs_m: 0.10
+    flying_rel: 0.05
+    stride: 2.0
+    # 轉動閘門（D47）：|角速度| ≥ rotation_max_radps、或停下 rotation_settle_s 內，整張深度點雲不發布。
+    # 0＝停用（模擬）；實車數值由 mapping.launch.py 覆寫（_REAL_ROTATION_GATE）。
+    rotation_max_radps: 0.0
+    rotation_settle_s: 0.5

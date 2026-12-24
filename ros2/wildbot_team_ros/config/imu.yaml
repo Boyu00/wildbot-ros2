@@ -1,0 +1,15 @@
+# 實車 CMP10A（E07；bringup.launch.py robot:=real 使用；模擬不用）。
+driver:                        # wit_ros2_imu 參數
+  port: /dev/imu               # udev 規則 imu.rules 依序號建立，不綁 USB 埠
+  baud: 9600
+  frame_id: imu_link
+  publish_tf: false            # odom→base_link 只由 EKF 發布
+  calibration_file: ""         # 不做軟體校正
+# base_link→imu_link 靜態 TF（m、rad）。x 向前、y 向左；IMU 的 X 軸朝前。
+# x、y 為 E01 尺量（docs/platform_notes.md「尺寸」，基準四輪中心）；
+# z＝離地約 0.16 − base_link 離地 0.077（URDF 輪軸在 base_link 下 0.026＋輪半徑 0.050）。
+mount:
+  x: 0.1275
+  y: -0.005
+  z: 0.083
+  yaw: 0.0
